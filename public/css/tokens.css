@@ -196,3 +196,9 @@ footer.site .wrap{display:flex;flex-wrap:wrap;gap:1rem 2rem;justify-content:spac
 /* Footer sits at the bottom of the screen on short pages (and below the content on long ones) */
 main{min-height:calc(100vh - 260px);min-height:calc(100dvh - 260px)}
 footer.site{margin-top:3rem;padding-bottom:3rem}
+
+/* Feature strip: wraps onto extra rows on wide screens so nothing is cut off; scrolls with a fade hint on phones */
+.top .links{min-width:0}
+.top .links a{flex:0 0 auto}
+@media(min-width:900px){.top .links{flex-wrap:wrap;overflow:visible}}
+@media(max-width:899px){.top .links{scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;padding-right:2.5rem;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 2.2rem),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 2.2rem),transparent)}.top .links a{scroll-snap-align:start}}

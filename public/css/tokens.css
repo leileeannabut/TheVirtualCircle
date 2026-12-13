@@ -220,3 +220,6 @@ footer.site{margin-top:3rem;padding-bottom:3rem}
 /* ===== Academy button removed from the top bar; copyright line in the footer ===== */
 .top .links a[href*="learn.html"]{display:none}
 footer.site::after{content:"\00A9  2026 The Virtual Circle. All rights reserved.";display:block;flex:0 0 100%;width:100%;margin-top:1.1rem;padding-top:1rem;border-top:1px solid var(--line);text-align:center;font-size:.85rem;color:var(--muted,#8b97c2)}
+
+/* ===== Wide screens: content stretches across the page, leaving a 1 inch margin on each side ===== */
+@media(min-width:1100px){.wrap:not([style*="max-width"]){max-width:none;padding-left:1in;padding-right:1in}}

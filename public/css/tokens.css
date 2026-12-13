@@ -216,3 +216,7 @@ footer.site{margin-top:3rem;padding-bottom:3rem}
   .top .links a{flex:0 0 138px;height:42px}
 }
 @media(max-width:480px){.top .brand .orb{width:44px;height:44px}}
+
+/* ===== Academy button removed from the top bar; copyright line in the footer ===== */
+.top .links a[href*="learn.html"]{display:none}
+footer.site::after{content:"\00A9  2026 The Virtual Circle. All rights reserved.";display:block;flex:0 0 100%;width:100%;margin-top:1.1rem;padding-top:1rem;border-top:1px solid var(--line);text-align:center;font-size:.85rem;color:var(--muted,#8b97c2)}

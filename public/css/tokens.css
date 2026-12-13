@@ -223,3 +223,7 @@ footer.site::after{content:"\00A9  2026 The Virtual Circle. All rights reserved.
 
 /* ===== Wide screens: content stretches across the page, leaving a 1 inch margin on each side ===== */
 @media(min-width:1100px){.wrap:not([style*="max-width"]){max-width:none;padding-left:1in;padding-right:1in}}
+
+/* ===== Balanced button rows: 18 buttons = 2 even rows of 9 on wide screens, 3 even rows of 6 on laptops ===== */
+@media(min-width:1700px){.top .links{grid-template-columns:repeat(9,minmax(0,1fr))}.top .links a{padding:0 .5rem;font-size:.9rem}}
+@media(min-width:1200px) and (max-width:1699px){.top .links{grid-template-columns:repeat(6,minmax(0,1fr))}}

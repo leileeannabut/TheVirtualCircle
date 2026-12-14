@@ -93,11 +93,11 @@ export async function me() {
   return _me;
 }
 
-// Renders the top bar + footer. opts.auth: redirect to /join.html when signed out. opts.roles: restrict.
+// Renders the top bar + footer. opts.auth: redirect to sign-in when signed out. opts.roles: restrict (admin sign-in).
 export async function shell(opts = {}) {
   const data = await me();
   const u = data.user;
-  if (opts.auth && !u) { location.href = '/join.html?mode=login&next=' + encodeURIComponent(location.pathname); return new Promise(() => {}); }
+  if (opts.auth && !u) { location.href = opts.roles ? '/admin-login.html' : '/join.html?mode=login&next=' + encodeURIComponent(location.pathname); return new Promise(() => {}); }
   if (opts.roles && u && !opts.roles.includes(u.role)) { location.href = '/feed.html'; return new Promise(() => {}); }
   // Cloudflare Pages serves clean URLs (/feed instead of /feed.html), so compare without the extension
   const bare = (h) => h.split(/[?#]/)[0].replace(/\.html$/, '').replace(/^\/$/, '/index');

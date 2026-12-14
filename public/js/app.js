@@ -71,7 +71,7 @@ const NAV = [
   { href: '/comedy.html', label: '😂 Laughs', name: 'Laughs', auth: true },
   { href: '/rage.html', label: '🧯 Rage Room', name: 'Rage Room', auth: true },
   { href: '/learn.html', label: '🎓 Academy', name: 'Academy', auth: true },
-  { href: LMS_URL, label: '📚 VA Bootcamp', name: 'VA Bootcamp (opens the LMS)', external: true },
+  { href: LMS_URL, label: '📚 VA Bootcamp', name: 'VA Bootcamp (opens the LMS)', external: true, hl: true },
   { href: '/academy.html', label: '🤖 Bestie', name: 'Bestie (AI practice)', auth: true },
   { href: '/mentor.html', label: '🧑‍🏫 Mentors', name: 'Mentors', auth: true },
   { href: '/jobs.html', label: '💼 Jobs', name: 'Jobs', auth: true },
@@ -107,7 +107,7 @@ export async function shell(opts = {}) {
   const bare = (h) => h.split(/[?#]/)[0].replace(/\.html$/, '').replace(/^\/$/, '/index');
   const here = bare(location.pathname);
   const lock = (n) => !u && n.auth;
-  const links = NAV.map((n) => `<a href="${lock(n) ? '/join.html?mode=login&next=' + encodeURIComponent(n.href) : n.href}"${n.external ? ' target="_blank" rel="noopener"' : ''} class="${here === bare(n.href) ? 'on' : ''}${lock(n) ? ' locked' : ''}" title="Circle ${n.name}${lock(n) ? ' (sign in to open)' : ''}">${n.label}${lock(n) ? ' 🔒' : ''}</a>`).join('');
+  const links = NAV.map((n) => `<a href="${lock(n) ? '/join.html?mode=login&next=' + encodeURIComponent(n.href) : n.href}"${n.external ? ' target="_blank" rel="noopener"' : ''} class="${here === bare(n.href) ? 'on' : ''}${lock(n) ? ' locked' : ''}${n.hl ? ' hl' : ''}" title="Circle ${n.name}${lock(n) ? ' (sign in to open)' : ''}">${n.label}${lock(n) ? ' 🔒' : ''}</a>`).join('');
   const more = u ? MORE.filter((m) => (!m.roles || m.roles.includes(u.role)) && (!m.minRank || u.va_rank >= m.minRank || STAFF.includes(u.role)))
     .map((m) => `<a href="${m.href}" class="${here === bare(m.href) ? 'on' : ''}">${m.label}</a>`).join('') : '';
   const top = document.createElement('header'); top.className = 'top';

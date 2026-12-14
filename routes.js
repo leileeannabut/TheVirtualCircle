@@ -798,4 +798,3 @@ async function turnstileOk(c, token) {
   const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: new URLSearchParams({ secret: c.env.TURNSTILE_SECRET, response: token || '', remoteip: c.ip }) });
   return !!(await r.json()).success;
 }
-

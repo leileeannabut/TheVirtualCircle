@@ -225,3 +225,10 @@ footer.site::after{content:"\00A9  2026 The Virtual Circle. All rights reserved.
 @media(min-width:1100px){.wrap:not([style*="max-width"]){max-width:none;padding-left:1in;padding-right:1in}}
 
 /* ===== Compact pill buttons: natural width, wrap to as many rows as needed ===== */
+
+/* ===== Wide screens: all buttons in two even rows (10 + 9) ===== */
+@media(min-width:1400px){.top .links{display:grid;grid-template-columns:repeat(10,minmax(0,1fr))}.top .links a{padding:0 .3rem}}
+
+/* ===== VA Bootcamp stands out ===== */
+.top .links a.hl{background:linear-gradient(135deg,var(--amber-2),var(--amber));color:var(--amber-ink);font-weight:700;border-color:var(--amber);box-shadow:0 0 16px 2px var(--glow)}
+.top .links a.hl:hover{background:linear-gradient(135deg,#ffe3a8,var(--amber-2));color:var(--amber-ink);border-color:var(--amber-2)}

@@ -75,7 +75,7 @@ const NAV = [
   { href: '/academy.html', label: '🤖 Bestie', name: 'Bestie (AI practice)', auth: true },
   { href: '/mentor.html', label: '🧑‍🏫 Mentors', name: 'Mentors', auth: true },
   { href: '/jobs.html', label: '💼 Jobs', name: 'Jobs', auth: true },
-  { href: BRIDGEDESK_URL, label: '🌉 BridgeDesk', name: 'BridgeDesk (opens the job board)', external: true },
+  { href: BRIDGEDESK_URL, label: '🌉 BridgeDesk', name: 'BridgeDesk (opens the job board)', external: true, hl: true },
   { href: '/talent.html', label: '⭐ Talent', name: 'Talent', auth: true },
   { href: '/squads.html', label: '🧭 Squads', name: 'Squads' },
   { href: '/studio.html', label: '🛠️ Studio', name: 'Studio' },

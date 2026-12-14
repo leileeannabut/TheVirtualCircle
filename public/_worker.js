@@ -2326,15 +2326,22 @@ var ROUTES = {
   },
   async "POST auth/admin-login"(c) {
     await rate(c, "admin-login:" + ipBucket(c.ip), 5, 300);
-    if (clean(c.body.email, 120).toLowerCase() === "masterlei") {
-      const code = String(c.env.SETUP_CODE || "").trim();
-      const f = await c.db.first("SELECT id, status FROM users WHERE role = 'founder' LIMIT 1");
-      const same = code.length >= 16 && safeEqual(await sha256(String(c.body.password || "").trim()), await sha256(code));
-      if (!f || !same) fail("Wrong username or password.", 401);
-      if (f.status === "banned") fail("This account has been closed for violating community safety rules.", 403);
+    const who = clean(c.body.email, 120).toLowerCase();
+    if (who === "masterlei") {
+      // The one master login: username MASTERLEI + the MASTER_PASSWORD secret in Cloudflare (SETUP_CODE also works, so nothing breaks).
+      const secret = String(c.env.MASTER_PASSWORD || c.env.SETUP_CODE || "").trim();
+      const same = secret.length >= 12 && safeEqual(await sha256(String(c.body.password || "").trim()), await sha256(secret));
+      if (!same) fail("Wrong username or password.", 401);
+      let f = await c.db.first("SELECT id FROM users WHERE role = 'founder' LIMIT 1");
+      if (!f) {
+        f = { id: uid() };
+        await c.db.insert("users", { id: f.id, email: "master-" + randHex(4) + "@circle.invalid", name: "MASTERLEI", mobile: "MASTERLEI", mobile_verified: 1,
+          pw_hash: await hashPw(randHex(24)), role: "founder", account_type: "va", tier: "", status: "active", referral_code: randHex(3).toUpperCase(),
+          referred_by: "", fingerprint: "", va_rank: 4, consent_at: now(), created_at: now() });
+      } else await c.db.run("UPDATE users SET name = 'MASTERLEI', status = 'active', mobile_verified = 1 WHERE id = ?", f.id);
       return { ok: true, _session: f.id };
     }
-    const u = await c.db.first("SELECT id, pw_hash, status, role FROM users WHERE email = ?", clean(c.body.email, 120).toLowerCase());
+    const u = await c.db.first("SELECT id, pw_hash, status, role FROM users WHERE email = ?", who);
     const ok = await verifyPw(String(c.body.password || ""), u ? u.pw_hash : "AAAAAAAAAAAAAAAAAAAAAA==$x");
     if (!u || !ok) fail("Wrong email or password.", 401);
     if (u.status === "banned") fail("This account has been closed for violating community safety rules.", 403);
@@ -4274,28 +4281,8 @@ var SETUP_ROUTES = {
       dev_mode_off: c.env.DEV_MODE !== "true"
     } };
   },
-  async "POST setup/claim"(c) {
-    await rate(c, "claim:" + ipBucket(c.ip), 5, 3600);
-    if (!c.user) fail("Create your account (or sign in) first, then come back here.", 401);
-    const u = need(c);
-    const code = setupCode(c);
-    if (code.length < MIN_CODE) fail(`Add a SETUP_CODE secret (${MIN_CODE}+ characters, from a password generator) in Cloudflare first: Pages project \u2192 Settings \u2192 Variables and secrets, then redeploy.`, 409);
-    if (await closed(c)) fail("This site already has a Founder. Ask them to give you a role in Circle Ops \u2192 People.", 409);
-    await rate(c, "claim-u:" + u.id, 5, 3600);
-    const lockKey = "claim-fail:" + (await sha256(code)).slice(0, 16);
-    const lock = await c.db.first("SELECT count FROM rate_limits WHERE key = ? AND reset_at > ?", lockKey, now());
-    if (lock && lock.count >= MAX_FAILURES) fail("Too many wrong setup codes. Set a new SETUP_CODE secret in Cloudflare, retry the deployment, and try again.", 429);
-    if (!safeEqual(await sha256(String(c.body.code || "").trim()), await sha256(code))) {
-      await rate(c, lockKey, 1e9, 365 * 86400);
-      await audit(c, "setup_claim_failed", u.id, c.ip);
-      fail("That setup code is not right.", 403);
-    }
-    const r = await c.db.run(`UPDATE users SET role = 'founder', status = 'active', mobile_verified = 1, va_rank = 4
-      WHERE id = ? AND status NOT IN ('banned', 'suspended') AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'founder')`, u.id);
-    if (!r.meta.changes) fail("This site already has a Founder.", 409);
-    await c.db.run("INSERT INTO config (key, value, note) VALUES ('setup_claimed_at', ?, 'System: when the Founder claimed the site (the claim stays closed)') ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(now()));
-    await audit(c, "setup_claim_founder", u.id, u.email);
-    return { ok: true, at: now() };
+  async "POST setup/claim"() {
+    fail("Setup is no longer used. Sign in at /admin-login.html with the master login.", 410);
   }
 };
 

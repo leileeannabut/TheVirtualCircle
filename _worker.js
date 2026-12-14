@@ -2233,17 +2233,6 @@ var strip2 = (o, ...keys) => {
   keys.forEach((k) => delete x[k]);
   return x;
 };
-// Shared by the member and admin sign-ins
-async function checkPassword(c, bucket, tries) {
-  await rate(c, bucket + ':' + ipBucket(c.ip), tries, 300);
-  const u = await c.db.first('SELECT id, pw_hash, status, role FROM users WHERE email = ?', clean(c.body.email, 120).toLowerCase());
-  // Verify even when the email is unknown so timing does not reveal registered emails
-  const ok = await verifyPw(String(c.body.password || ''), u ? u.pw_hash : 'AAAAAAAAAAAAAAAAAAAAAA==$x');
-  if (!u || !ok) fail('Wrong email or password.', 401);
-  if (u.status === 'banned') fail('This account has been closed for violating community safety rules.', 403);
-  return u;
-}
-
 var ROUTES = {
   // ───────── Public ─────────
   async "GET config"(c) {
@@ -2327,14 +2316,21 @@ var ROUTES = {
     await audit(c, "register", u.id, `${type} ${tier}`);
     return { ok: true, next: "feed", _session: u.id };
   },
-  async 'POST auth/login'(c) {
-    const u = await checkPassword(c, 'login', 10);
-    if (STAFF.includes(u.role) || FINANCE.includes(u.role)) fail('This is an admin account. Please use the admin sign-in.', 403);
+  async "POST auth/login"(c) {
+    await rate(c, "login:" + ipBucket(c.ip), 10, 300);
+    const u = await c.db.first("SELECT id, pw_hash, status FROM users WHERE email = ?", clean(c.body.email, 120).toLowerCase());
+    const ok = await verifyPw(String(c.body.password || ""), u ? u.pw_hash : "AAAAAAAAAAAAAAAAAAAAAA==$x");
+    if (!u || !ok) fail("Wrong email or password.", 401);
+    if (u.status === "banned") fail("This account has been closed for violating community safety rules.", 403);
     return { ok: true, _session: u.id };
   },
-  async 'POST auth/admin-login'(c) {
-    const u = await checkPassword(c, 'admin-login', 5);
-    if (!STAFF.includes(u.role) && !FINANCE.includes(u.role)) fail('This account does not have admin access.', 403);
+  async "POST auth/admin-login"(c) {
+    await rate(c, "admin-login:" + ipBucket(c.ip), 5, 300);
+    const u = await c.db.first("SELECT id, pw_hash, status, role FROM users WHERE email = ?", clean(c.body.email, 120).toLowerCase());
+    const ok = await verifyPw(String(c.body.password || ""), u ? u.pw_hash : "AAAAAAAAAAAAAAAAAAAAAA==$x");
+    if (!u || !ok) fail("Wrong email or password.", 401);
+    if (u.status === "banned") fail("This account has been closed for violating community safety rules.", 403);
+    if (!STAFF.includes(u.role) && !FINANCE.includes(u.role)) fail("This account does not have admin access.", 403);
     return { ok: true, _session: u.id };
   },
   async "POST auth/logout"(c) {

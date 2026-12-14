@@ -9,8 +9,7 @@
     <p class="muted" id="intro">Four short steps keep every member real: account, mobile code, ID + selfie, and a quick human review.</p></div>
 
   <div class="card" id="auth">
-    <div class="tabs" style="margin-bottom:1.5rem"><button class="tab on" data-tab="reg">Create account</button><button class="tab" data-tab="login">Sign in</button></div>
-    <form id="reg" data-panel="reg">
+    <form id="reg">
       <label>I am joining as</label>
       <div class="tabs" id="type"><button type="button" class="tab on" data-v="va">A virtual assistant</button><button type="button" class="tab" data-v="client">A client / recruiter</button></div>
       <div class="field-row"><div><label for="r-name">Full name</label><input id="r-name" name="name" required autocomplete="name"></div>
@@ -30,11 +29,14 @@
       <label class="inline"><input type="checkbox" name="adult" required><span class="small">I am 18 years old or older.</span></label>
       <label class="inline"><input type="checkbox" name="consent" required><span class="small">I agree to the <a href="/privacy.html" target="_blank">Privacy Notice</a> and consent to identity verification under the Data Privacy Act of 2012 (RA 10173).</span></label>
       <button class="btn block">Create my account</button><div class="msg" id="rm"></div>
+      <p class="center small" style="margin-top:1rem">Already a member? <a href="#" id="to-login">Sign in</a></p>
     </form>
-    <form id="login" data-panel="login" class="hidden">
+    <form id="login" class="hidden">
       <label for="l-email">Email</label><input id="l-email" name="email" type="email" required autocomplete="email">
       <label for="l-pw">Password</label><input id="l-pw" name="password" type="password" required autocomplete="current-password">
       <button class="btn block" style="margin-top:1.5rem">Sign in</button><div class="msg" id="lm"></div>
+      <p class="center small" style="margin-top:1rem">New here? <a href="/join.html">Create an account</a></p>
+      <p class="center faint small">Circle team? <a href="/admin-login.html">Admin sign-in</a></p>
     </form>
   </div>
 
@@ -71,10 +73,9 @@
     <h2>You're in the queue ✨</h2><p class="muted">A real person reviews every submission, usually within 24 hours. We'll let you know as soon as you're verified. Then the hubs, academy and marketplace open up.</p>
     <a class="btn ghost" href="/app.html">Go to my dashboard</a>
   </div>
-  <p class="center faint small" style="margin-top:2rem">Setting up this site? <a href="/setup.html">Open the setup checklist</a> to claim Founder access.</p>
 </main>
 <script type="module">
-import { api, $, $$, say, fingerprint, shell, tabs, busy } from '/js/app.js';
+import { api, $, $$, say, fingerprint, shell, busy } from '/js/app.js';
 const data = await shell();
 const cfg = await api('config').catch(() => ({ hubs: [], sms: true }));
 if (cfg.sms === false) { // no SMS provider yet: the mobile-code step is skipped
@@ -88,8 +89,13 @@ const ref = new URLSearchParams(location.search).get('ref'); if (ref) $('#r-ref'
 const fillHubs = () => { const r = $('#r-region').value;
   $('#r-hub').innerHTML = cfg.hubs.filter((h) => h.region === r && h.kind === 'hub').map((h) => `<option value="${h.id}">${h.name}</option>`).join(''); };
 $('#r-region').onchange = fillHubs; fillHubs();
-const showTab = tabs($('#auth'));
-if (new URLSearchParams(location.search).get('mode') === 'login') showTab('login'); // links can open the Sign in tab directly
+// ?mode=login shows only the sign-in form
+function showLogin() {
+  $('#reg').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#intro').classList.add('hidden');
+  $('h1').textContent = 'Member sign in'; $('.eyebrow').classList.add('hidden'); document.title = 'Member sign in — The Virtual Circle';
+}
+if (new URLSearchParams(location.search).get('mode') === 'login') showLogin();
+$('#to-login').onclick = (e) => { e.preventDefault(); showLogin(); };
 let type = 'va';
 $$('#type .tab').forEach((b) => b.onclick = () => { type = b.dataset.v; $$('#type .tab').forEach((x) => x.classList.toggle('on', x === b)); $('#va-only').classList.toggle('hidden', type !== 'va'); });
 

@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/css/tokens.css">
+<title>Quick Links — The Virtual Circle</title>
+<style>
+  .menu-head{display:flex;align-items:center;gap:1rem;padding:1.6rem 0 1.2rem;border-bottom:1px solid var(--line);margin-bottom:1.4rem}
+  .menu-head img{width:56px;height:56px;border-radius:50%;box-shadow:0 0 18px 4px var(--glow)}
+  .menu-head h1{margin:0;font-size:clamp(1.6rem,3.5vw,2.2rem);line-height:1.1}
+  .menu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem}
+  @media(min-width:1400px){.menu-grid{grid-template-columns:repeat(10,minmax(0,1fr))}}
+  .menu-grid a{display:flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;min-height:54px;padding:.5rem .4rem;border-radius:16px;background:var(--surface);border:1px solid var(--line);color:var(--muted);text-decoration:none;font-size:.95rem;font-weight:500}
+  .menu-grid a:hover{color:var(--text);border-color:var(--line-2);background:var(--surface-2)}
+  .menu-grid a.hl{background:linear-gradient(135deg,var(--amber-2),var(--amber));color:var(--amber-ink);font-weight:700;border-color:var(--amber);box-shadow:0 0 16px 2px var(--glow)}
+  .menu-grid a.hl:hover{background:linear-gradient(135deg,#ffe3a8,var(--amber-2));color:var(--amber-ink)}
+</style></head><body>
+<main class="wrap page">
+  <div class="menu-head"><img src="/img/logo-mark.png" alt=""><h1>The Virtual Circle</h1></div>
+  <nav class="menu-grid" id="grid" aria-label="Quick links"></nav>
+</main>
+<script type="module">
+import { LMS_URL, BRIDGEDESK_URL, me } from '/js/app.js';
+const ITEMS = [
+  ['/feed.html', '🏠 Feed', 1], ['/hubs.html', '🌍 Hubs', 1], ['/messages.html', '💌 Chat', 1], ['/connections.html', '🤝 Connections', 1],
+  ['/bff.html', '💛 BFF', 1], ['/comedy.html', '😂 Laughs', 1], ['/rage.html', '🧯 Rage Room', 1],
+  [LMS_URL, '📚 VA Bootcamp', 0, 1, 1], ['/academy.html', '🤖 Bestie', 1], ['/mentor.html', '🧑‍🏫 Mentors', 1], ['/jobs.html', '💼 Jobs', 1],
+  [BRIDGEDESK_URL, '🌉 BridgeDesk', 0, 1, 1], ['/talent.html', '⭐ Talent', 1], ['/squads.html', '🧭 Squads', 0], ['/studio.html', '🛠️ Studio', 0],
+  ['/scambuster.html', '🔎 Scam-Buster', 0], ['/wellness.html', '🌙 Wellness', 0], ['/pro.html', '✨ Membership', 0], ['/ambassador.html', '🌟 Ambassadors', 1],
+];
+let user = null;
+try { user = (await me()).user; } catch { /* page still works signed out */ }
+document.getElementById('grid').innerHTML = ITEMS.map(([href, label, auth, ext, hl]) => {
+  const locked = !user && auth;
+  const to = locked ? '/join.html?mode=login&next=' + encodeURIComponent(href) : href;
+  return `<a href="${to}"${ext ? ' target="_blank" rel="noopener"' : ''}${hl ? ' class="hl"' : ''}>${label}${locked ? ' 🔒' : ''}</a>`;
+}).join('');
+</script>
+</body></html>

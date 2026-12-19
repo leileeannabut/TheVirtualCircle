@@ -3,10 +3,10 @@ export const STAFF = ['founder', 'gm', 'ea', 'admin_it', 'moderator'];
 export const FINANCE = ['founder', 'gm', 'cpa'];
 export const SOURCING = ['recruiter', ...STAFF];
 // The Virtual Circle VA Bootcamp (the LMS, a separate site). Change the address here and in index.html.
-export const LMS_URL = 'https://thevirtualcirclelms.leileeannabut.workers.dev';
+export const LMS_URL = 'https://thevirtualcirclelms.thevirtualcircle.workers.dev/';
 
 // BridgeDesk remote job board (a separate site). Change the address here and in index.html.
-export const BRIDGEDESK_URL = 'https://bridge-desk.leileeannabut.workers.dev/#jobs';
+export const BRIDGEDESK_URL = 'https://bridge-desk.thevirtualcircle.workers.dev/#jobs';
 
 export async function api(path, { method, body, form } = {}) {
   const opt = { method: method || (body || form ? 'POST' : 'GET'), credentials: 'same-origin', headers: {} };

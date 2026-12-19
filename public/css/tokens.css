@@ -1,12 +1,14 @@
 /* The Virtual Circle — Nocturnal Sanctuary design system
    Dark-first for graveyard-shift eyes: deep midnight navy, warm golden amber, generous ("maaliwalas") spacing. */
 :root{
-  --bg:#0a1024; --bg-2:#0f1730; --surface:#131d3b; --surface-2:#18244a; --line:#24335e; --line-2:#2e4073;
-  --text:#e8ecf6; --muted:#9ba8c8; --faint:#6f7ea3;
-  --amber:#f2b64a; --amber-2:#ffd78a; --amber-ink:#2a1b00; --glow:rgba(242,182,74,.16);
-  --ok:#7fd8a8; --ok-bg:rgba(127,216,168,.12); --warn:#f6c66b; --warn-bg:rgba(246,198,107,.12); --bad:#ff8f8f; --bad-bg:rgba(255,143,143,.12);
-  --info:#8fb4ff; --info-bg:rgba(143,180,255,.12);
-  --r:18px; --r-sm:12px; --gap:1.5rem; --shadow:0 10px 40px -20px rgba(0,0,0,.6);
+  /* Bootcamp palette (matches the Virtual Circle VA Bootcamp): cream and sky page, white cards, navy ink, blue links, gold buttons */
+  --bg:#fffcf0; --bg-2:#f6f3ff; --surface:#ffffff; --surface-2:#eef1ff; --line:#e2dcf7; --line-2:#c9bff0;
+  --text:#16214f; --muted:#434d74; --faint:#5f6890;
+  --amber:#f5b915; --amber-2:#ffc93a; --amber-ink:#0f1b4d; --glow:rgba(245,185,21,.22);
+  --ok:#15803d; --ok-bg:#dcfce7; --warn:#92400e; --warn-bg:#fef3c7; --bad:#b42318; --bad-bg:#fee4e2;
+  --info:#2545d3; --info-bg:#e8edff;
+  --navy:#182a7a; --ink:#0f1b4d; --blue:#2545d3; --purple:#5b3fc4; --gold-text:#8a5a00;
+  --r:18px; --r-sm:12px; --gap:1.5rem; --shadow:0 14px 40px -22px rgba(15,27,77,.35);
   --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; --display:'Fraunces',Georgia,serif;
 }
 /* Fluid scale: 16px on phones, growing gently to ~18px on large monitors, so the whole layout rescales with the screen */
@@ -232,3 +234,64 @@ footer.site::after{content:"\00A9  2026 The Virtual Circle. All rights reserved.
 /* ===== VA Bootcamp stands out ===== */
 .top .links a.hl{background:linear-gradient(135deg,var(--amber-2),var(--amber));color:var(--amber-ink);font-weight:700;border-color:var(--amber);box-shadow:0 0 16px 2px var(--glow)}
 .top .links a.hl:hover{background:linear-gradient(135deg,#ffe3a8,var(--amber-2));color:var(--amber-ink);border-color:var(--amber-2)}
+
+/* ===== Bootcamp colour style: light page, navy header, white cards, gold buttons ===== */
+html{color-scheme:light}
+body{background:radial-gradient(1100px 620px at 80% -10%,#e8edff 0%,transparent 62%),radial-gradient(900px 520px at -10% 105%,#f6f3ff 0%,transparent 60%),var(--bg);background-attachment:fixed}
+a{color:var(--blue)} a:hover{color:var(--navy)}
+h1,h2,h3,h4{color:var(--navy)}
+.eyebrow,.amber{color:var(--purple)}
+::selection{background:var(--amber);color:var(--ink)}
+:focus-visible{outline-color:var(--blue)}
+
+/* Header: navy bar like the Bootcamp, white brand, light pills */
+.top{background:linear-gradient(180deg,#0f1b4d 0%,#111f57 100%);border-bottom:3px solid var(--amber)}
+.top .brand,.top .brand:hover{color:#fff}
+.top .links{border-top-color:rgba(255,255,255,.14)}
+.top .links a{color:#e8edff;background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.18)}
+.top .links a:hover{color:#fff;background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.35)}
+.top .links a.on{color:#ffd24d;background:rgba(255,210,77,.12);border-color:#ffd24d}
+.top .links a.hl{color:var(--ink)} .top .links a.hl:hover{color:var(--ink)}
+.top .iconbtn{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.25);color:#fff}
+.top .btn.ghost,.top .btn.quiet{background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.3)}
+.top .btn.ghost:hover,.top .btn.quiet:hover{background:rgba(255,255,255,.18);color:#fff}
+.top .chip{background:rgba(255,255,255,.1);color:#e8edff;border-color:rgba(255,255,255,.2)}
+.top .dropdown .chip{background:var(--surface-2);color:var(--muted);border-color:var(--line)}
+@media(max-width:1000px){.links{background:#0f1b4d;border-bottom-color:rgba(255,255,255,.14)}}
+
+/* Hero: gradient headline like the Bootcamp */
+.hero h1{background:linear-gradient(100deg,#5b3fc4 0%,#2545d3 45%,#182a7a 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p.lead{color:var(--muted)}
+
+/* Cards: white with lilac hairlines */
+.card{background:#fff;border-color:var(--line);box-shadow:0 1px 2px rgba(15,27,77,.04),0 14px 34px -24px rgba(15,27,77,.3)}
+a.card:hover{border-color:var(--line-2);box-shadow:0 1px 2px rgba(15,27,77,.05),0 18px 40px -22px rgba(37,69,211,.35)}
+.icon{background:var(--info-bg);border-color:#cdd6ff}
+.lane{background:var(--bg-2)} .lane.over{background:#fff6cf}
+.certificate{background:radial-gradient(800px 300px at 50% 0,rgba(245,185,21,.16),transparent),#fff;border-color:var(--amber)}
+
+/* Buttons: gold primary with navy ink, blue outline secondary */
+.btn{background:linear-gradient(180deg,#f7c02e 0%,#f0b20d 100%);color:var(--ink)}
+.btn:hover{background:var(--amber-2);color:var(--ink);box-shadow:0 8px 22px -10px rgba(185,129,0,.7)}
+.btn.ghost{background:#fff;color:var(--blue);border:1px solid #b9c6ff} .btn.ghost:hover{background:var(--info-bg);color:var(--navy)}
+.btn.quiet{background:var(--surface-2);color:var(--navy)} .btn.quiet:hover{background:#dfe5ff;color:var(--navy)}
+.btn.danger{border-color:#fecdca} .btn.ok{border-color:#bbf7d0}
+
+/* Gold used as text becomes deep gold or blue so it stays readable on white */
+.stat b,.score,.price{color:var(--navy)}
+.tab.on{background:#fff;color:var(--blue);box-shadow:inset 0 0 0 1px #b9c6ff}
+.chip.amber{color:var(--gold-text);border-color:#f3d27a;background:#fff6cf}
+.react.on{color:var(--gold-text);border-color:#f3d27a;background:#fff6cf}
+.bubble .who,.steps li::before{color:var(--purple)}
+.bubble.mine{background:#fff6cf;border-color:#f3d27a}
+.notif.unread{background:#fff6cf}
+.meter i{background:linear-gradient(90deg,#2545d3,#5b3fc4)}
+.dots i.on{background:var(--blue)}
+.notice{color:#1c37b4;border-color:#cdd6ff} .notice.warn{color:var(--warn);border-color:#fde68a} .notice.bad{color:var(--bad);border-color:#fecdca}
+.chip.host{color:var(--blue);background:var(--info-bg);border-color:#b9c6ff}
+.slide .body{color:var(--text)}
+.toast.err{border-color:#fda29b} .toast.ok{border-color:#86efac}
+footer.site{background:#0f1b4d;color:#c9d0f5;border-top:3px solid var(--amber)} footer.site a{color:#ffd24d} footer.site a:hover{color:#fff}
+footer.site::after{color:#c9d0f5;border-top-color:rgba(255,255,255,.14)}
+.card.soft{background:linear-gradient(160deg,#eef1ff 0%,#f6f3ff 100%);border-color:#cdd6ff}
+.card.glow{border-color:var(--amber);box-shadow:0 0 0 1px rgba(245,185,21,.2),0 20px 50px -30px rgba(185,129,0,.45)}

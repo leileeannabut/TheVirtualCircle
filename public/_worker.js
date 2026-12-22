@@ -121,7 +121,7 @@ async function audit(c, action, target, detail) {
 }
 
 // src/schema.js
-var SCHEMA_VERSION = 7;
+var SCHEMA_VERSION = 8;
 var MIGRATIONS = {
   1: [
     "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
@@ -318,6 +318,12 @@ var MIGRATIONS = {
   7: [
     // first-run setup: a daily cap on ID uploads from accounts without an SMS-verified mobile
     "INSERT INTO config (key, value, note) VALUES ('kyc_unverified_daily', '100', 'Most ID submissions per day, site-wide, from members without an SMS-verified mobile (only matters while SMS codes are off)')"
+  ],
+  8: [
+    // "Sign in with The Virtual Circle" (src/portal-login.js): which VA Bootcamp login opens which account
+    "CREATE TABLE portal_links (portal_uid TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL)",
+    "CREATE TABLE portal_pending (token_hash TEXT PRIMARY KEY, portal_uid TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', is_admin INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL)",
+    "CREATE TABLE portal_tickets (ticket_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)"
   ]
 };
 
@@ -4339,6 +4345,91 @@ var SETUP_ROUTES = {
   }
 };
 
+// src/portal-login.js
+var PORTAL = "https://thevirtualcirclelms.thevirtualcircle.workers.dev";
+var SITE = "circle";
+var MIN = 6e4;
+var isTeam = (u) => STAFF.includes(u.role) || FINANCE.includes(u.role);
+var portalUrl = (c) => String(c.env.PORTAL_URL || PORTAL).replace(/\/+$/, "");
+var readCookie = (c, name) => (c.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([a-f0-9]{64})`)) || [])[1] || "";
+var setCookie = (name, value, seconds, httpOnly = true) => `${name}=${value}; Path=/;${httpOnly ? " HttpOnly;" : ""} Secure; SameSite=Lax; Max-Age=${seconds}`;
+var forget = () => [setCookie("vc_portal_pending", "", 0), setCookie("vc_portal_wait", "", 0, false)];
+function go(location, cookies = []) {
+  const headers = new Headers({ location, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+  cookies.forEach((k) => headers.append("set-cookie", k));
+  return new Response(null, { status: 302, headers });
+}
+function answer(data, cookies) {
+  const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store" });
+  cookies.forEach((k) => headers.append("set-cookie", k));
+  return new Response(JSON.stringify(data), { headers });
+}
+async function askPortal(c, ticket) {
+  const req = new Request(portalUrl(c) + "/api/verify-ticket", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticket, site: SITE }) });
+  try {
+    const res = await (c.env.PORTAL ? c.env.PORTAL.fetch(req) : fetch(req));
+    const who = await res.json();
+    if (who.ok === true && who.uid) return { uid: String(who.uid), name: String(who.name || "").slice(0, 120), admin: who.admin === true };
+    return { problem: res.status >= 500 ? "unavailable" : who.code === "account" ? "account" : "expired" };
+  } catch (e) {
+    console.error("portal check failed", e.message);
+    return { problem: "unavailable" };
+  }
+}
+var pending = async (c) => {
+  const t = readCookie(c, "vc_portal_pending");
+  return t ? c.db.first("SELECT * FROM portal_pending WHERE token_hash = ? AND expires_at > ?", await sha256(t), now()) : null;
+};
+var PORTAL_ROUTES = {
+  async "GET portal/start"(c) {
+    const state = randHex(32);
+    return go(`${portalUrl(c)}/api/launch?tool=${SITE}&state=${state}`, [setCookie("vc_portal_state", state, 600)]);
+  },
+  async "GET portal/callback"(c) {
+    await rate(c, "portal:" + ipBucket(c.ip), 30, 300);
+    const spent = setCookie("vc_portal_state", "", 0), state = readCookie(c, "vc_portal_state"), ticket = String(c.query.ticket || "");
+    if (!state || state !== c.query.state || !ticket || ticket.length > 3e3) return go("/connect.html?problem=expired", [spent]);
+    const who = await askPortal(c, ticket);
+    if (who.problem) return go("/connect.html?problem=" + who.problem, [spent]);
+    await c.db.batch([c.db.stmt("DELETE FROM portal_tickets WHERE expires_at < ?", now()), c.db.stmt("DELETE FROM portal_pending WHERE expires_at < ?", now())]);
+    const used = await c.db.run("INSERT OR IGNORE INTO portal_tickets (ticket_hash, expires_at) VALUES (?, ?)", await sha256(ticket), now() + 60 * MIN);
+    if (!used.meta.changes) return go("/connect.html?problem=expired", [spent]);
+    const u = await c.db.first("SELECT u.* FROM portal_links l JOIN users u ON u.id = l.user_id WHERE l.portal_uid = ?", who.uid);
+    if (u) {
+      if (u.status === "banned") return go("/connect.html?problem=closed", [spent]);
+      if (isTeam(u) && !who.admin) return go("/connect.html?problem=team", [spent]);
+      const token2 = randHex(32);
+      await c.db.insert("sessions", { token_hash: await sha256(token2), user_id: u.id, expires_at: now() + 14 * 864e5, ip: c.ip, ua: c.ua });
+      return go(isTeam(u) ? "/admin.html" : "/feed.html", [spent, sessionCookie(token2)]);
+    }
+    const token = randHex(32);
+    await c.db.run("INSERT INTO portal_pending (token_hash, portal_uid, name, is_admin, expires_at) VALUES (?,?,?,?,?)", await sha256(token), who.uid, who.name, who.admin, now() + 60 * MIN);
+    return go("/connect.html", [spent, setCookie("vc_portal_pending", token, 3600), setCookie("vc_portal_wait", "1", 3600, false)]);
+  },
+  async "GET portal/pending"(c) {
+    const p = await pending(c);
+    return { pending: p ? { name: p.name, admin: !!p.is_admin } : null, user: c.user ? { name: c.user.name, email: c.user.email } : null };
+  },
+  async "POST portal/connect"(c) {
+    const p = await pending(c);
+    if (!p) fail('That took too long. Please choose "Sign in with The Virtual Circle" again.', 410);
+    if (!c.user) fail("Please sign in first.", 401);
+    if (isTeam(c.user) && !p.is_admin) fail("A Circle team account can only be connected to a VA Bootcamp administrator login.", 403);
+    if (await c.db.first("SELECT 1 FROM portal_links WHERE user_id = ? AND portal_uid <> ?", c.user.id, p.portal_uid)) fail("This account is already connected to another VA Bootcamp login. Please contact the Circle team.", 409);
+    await c.db.batch([
+      c.db.stmt("INSERT INTO portal_links (portal_uid, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT(portal_uid) DO UPDATE SET user_id = excluded.user_id, created_at = excluded.created_at", p.portal_uid, c.user.id, now()),
+      c.db.stmt("DELETE FROM portal_pending WHERE token_hash = ?", p.token_hash)
+    ]);
+    await audit(c, "portal_connect", c.user.id, "VA Bootcamp login connected");
+    return answer({ ok: true, next: isTeam(c.user) ? "/admin.html" : "/feed.html" }, forget());
+  },
+  async "POST portal/cancel"(c) {
+    const p = await pending(c);
+    if (p) await c.db.run("DELETE FROM portal_pending WHERE token_hash = ?", p.token_hash);
+    return answer({ ok: true }, forget());
+  }
+};
+
 // src/api.js
 var schemaReady = false;
 async function ensureSchema(env) {
@@ -4393,7 +4484,7 @@ async function handleApi(request, env, ctx) {
     if (path.startsWith("webhooks/")) return await webhook(c, path.slice(9), request);
     if (path.startsWith("__dev/")) return await devRoute(c, path.slice(6), request);
     const method = request.method === "HEAD" ? "GET" : request.method;
-    const handler = ROUTES[`${method} ${path}`] || SOCIAL_ROUTES[`${method} ${path}`] || MEMBERSHIP_ROUTES[`${method} ${path}`] || COMEDY_ROUTES[`${method} ${path}`] || HOST_ROUTES[`${method} ${path}`] || SETUP_ROUTES[`${method} ${path}`];
+    const handler = ROUTES[`${method} ${path}`] || SOCIAL_ROUTES[`${method} ${path}`] || MEMBERSHIP_ROUTES[`${method} ${path}`] || COMEDY_ROUTES[`${method} ${path}`] || HOST_ROUTES[`${method} ${path}`] || SETUP_ROUTES[`${method} ${path}`] || PORTAL_ROUTES[`${method} ${path}`];
     if (!handler) return json({ error: "Not found" }, 404);
     if (method === "POST" && request.headers.get("origin") !== url.origin) return json({ error: "Bad origin" }, 403);
     if (method === "POST") {
@@ -4403,6 +4494,7 @@ async function handleApi(request, env, ctx) {
         for (const [k, v] of f.entries()) c.body[k] = v;
       } else c.body = await request.json().catch(() => ({}));
     }
+    c.cookie = request.headers.get("cookie") || "";
     c.token = cookieToken(request);
     c.user = await userFromToken(c);
     const out = await handler(c);

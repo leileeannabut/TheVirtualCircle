@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f1b4d"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/css/tokens.css">
+<meta name="robots" content="noindex">
+<title>Connect your login — The Virtual Circle</title></head><body>
+<main class="wrap page" style="max-width:520px">
+  <div class="center" style="margin-bottom:1.5rem"><div class="eyebrow">VA Bootcamp login</div><h1 style="font-size:2rem" id="title">One moment…</h1></div>
+  <div class="card" aria-live="polite">
+    <p id="text"></p>
+    <div id="actions"></div><div class="msg" id="msg"></div>
+  </div>
+</main>
+<script type="module">
+import { api, $, esc, say, busy, shell } from '/js/app.js';
+await shell();
+const show = (title, html, actions = '') => { $('#title').textContent = title; $('#text').innerHTML = html; $('#actions').innerHTML = actions; };
+const link = (href, label, kind = '') => `<a class="btn ${kind} block" style="margin-top:.75rem" href="${href}">${label}</a>`;
+const PROBLEMS = {
+  expired: ['Please try again', 'That sign-in has expired or was already used.'],
+  unavailable: ['VA Bootcamp is not answering', 'We could not check your login just now. Please try again in a minute, or sign in with your email and password.'],
+  account: ['Your VA Bootcamp account is not active', 'Please contact your trainer, or sign in here with your email and password.'],
+  closed: ['This account is closed', 'It was closed for violating community safety rules.'],
+  team: ['Please use your team sign-in', 'This is a Circle team account. It opens only with an administrator login.'],
+};
+const problem = PROBLEMS[new URLSearchParams(location.search).get('problem')];
+async function draw() {
+  if (problem) return show(problem[0], problem[1], link('/api/portal/start', 'Try again') + link('/join.html?mode=login', 'Sign in with email', 'ghost'));
+  const { pending, user } = await api('portal/pending');
+  if (!pending) return show('Sign in with The Virtual Circle', 'Use your VA Bootcamp login to open this site.', link('/api/portal/start', 'Continue'));
+  if (!user) return show(`Hi, ${pending.name}`, 'To keep accounts safe, sign in here once so we know which account is yours. After that, your VA Bootcamp login opens it.',
+    link(pending.admin ? '/admin-login.html' : '/join.html?mode=login&next=%2Fconnect.html', pending.admin ? 'Team sign-in' : 'I have an account: sign in')
+    + (pending.admin ? link('/join.html?mode=login&next=%2Fconnect.html', 'Member sign-in', 'ghost') : link('/join.html', "I'm new: create an account", 'ghost')));
+  show('Connect your login?', `Next time, <b>${esc(pending.name)}</b>'s VA Bootcamp login will open this account: <b>${esc(user.name)}</b> (${esc(user.email)}).`,
+    '<button class="btn block" style="margin-top:.75rem" id="yes">Connect</button><button class="btn ghost block" style="margin-top:.75rem" id="no">Not now</button>');
+  $('#yes').onclick = (e) => busy(e.currentTarget, async () => { try { location.replace((await api('portal/connect', { body: {} })).next); } catch (err) { say($('#msg'), err.message); } });
+  $('#no').onclick = async () => { await api('portal/cancel', { body: {} }).catch(() => {}); location.replace('/feed.html'); };
+}
+draw().catch((e) => show('Something went wrong', esc(e.message), link('/join.html?mode=login', 'Sign in with email')));
+</script>
+</body></html>

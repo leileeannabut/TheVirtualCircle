@@ -1,6 +1,6 @@
 // Database schema, applied automatically on first request (Pages has no migration step).
 // Bump SCHEMA_VERSION and append to MIGRATIONS for future changes.
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 export const MIGRATIONS = {
   1: [
       "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
@@ -146,5 +146,10 @@ export const MIGRATIONS = {
   ],
   7: [ // first-run setup: a daily cap on ID uploads from accounts without an SMS-verified mobile
     "INSERT INTO config (key, value, note) VALUES ('kyc_unverified_daily', '100', 'Most ID submissions per day, site-wide, from members without an SMS-verified mobile (only matters while SMS codes are off)')",
+  ],
+  8: [ // "Sign in with The Virtual Circle" (src/portal-login.js): which VA Bootcamp login opens which account
+    "CREATE TABLE portal_links (portal_uid TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL)",
+    "CREATE TABLE portal_pending (token_hash TEXT PRIMARY KEY, portal_uid TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', is_admin INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL)",
+    "CREATE TABLE portal_tickets (ticket_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)",
   ],
 };

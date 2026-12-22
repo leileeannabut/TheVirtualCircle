@@ -1,6 +1,6 @@
 // The Virtual Circle API: JSON routes (/api/*), payment webhooks, and background jobs.
 // Runs inside public/_worker.js (bundled from src/worker.js by dev/build-worker.mjs); the static site is public/.
-import { json, HttpError, makeDb, loadConfig, cookieToken, sessionCookie, clearCookie, randHex, sha256, hmac, safeEqual, now } from './lib.js';
+import { pj, json, HttpError, makeDb, loadConfig, cookieToken, sessionCookie, clearCookie, randHex, sha256, hmac, safeEqual, now } from './lib.js';
 import { SCHEMA_VERSION, MIGRATIONS } from './schema.js';
 import { ROUTES } from './routes.js';
 import { SOCIAL_ROUTES } from './social.js';
@@ -112,7 +112,7 @@ async function webhook(c, provider, request) {
     if (Math.abs(Date.now() / 1000 - Number(parts.t)) > 300) return json({ error: 'Stale signature' }, 401);
     const expected = await hmac(env.PAYMONGO_WEBHOOK_SECRET, `${parts.t}.${raw}`);
     if (!safeEqual(expected, parts.li) && !safeEqual(expected, parts.te)) return json({ error: 'Bad signature' }, 401);
-    const e = JSON.parse(raw);
+    const e = pj(raw, null); if (!e || typeof e !== 'object') return json({ error: 'Not valid JSON' }, 400);
     if (e.data?.attributes?.type !== 'checkout_session.payment.paid') return json({ ignored: true });
     const cs = e.data.attributes.data; const meta = cs.attributes.metadata || {};
     const cents = cs.attributes.payments?.[0]?.attributes?.amount ?? cs.attributes.line_items?.[0]?.amount ?? 0;
@@ -121,7 +121,7 @@ async function webhook(c, provider, request) {
     // Xendit authenticates callbacks with the account's verification token; an extra HMAC check runs if XENDIT_WEBHOOK_HMAC is set.
     if (!env.XENDIT_CALLBACK_TOKEN || !safeEqual(request.headers.get('x-callback-token'), env.XENDIT_CALLBACK_TOKEN)) return json({ error: 'Bad token' }, 401);
     if (env.XENDIT_WEBHOOK_HMAC && !safeEqual(await hmac(env.XENDIT_WEBHOOK_HMAC, raw), request.headers.get('x-signature'))) return json({ error: 'Bad signature' }, 401);
-    const e = JSON.parse(raw);
+    const e = pj(raw, null); if (!e || typeof e !== 'object') return json({ error: 'Not valid JSON' }, 400);
     if (e.status !== 'PAID' || !e.external_id) return json({ ignored: true });
     const [ref_type, ref_id, user_id] = String(e.external_id).split('|');
     event = { provider: 'xendit', event_id: 'xendit_' + e.id, raw_id: e.id, amount: Number(e.paid_amount || e.amount), currency: e.currency || 'PHP', ref_type, ref_id, user_id };

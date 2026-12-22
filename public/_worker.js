@@ -33,6 +33,7 @@ var pj = (s, d) => {
   }
 };
 var clean = (s, max = 500) => String(s ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max);
+var cleanText = (s, max = 500) => String(s ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f]/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
 var isEmail = (s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s);
 var bytesToB64 = (buf) => {
   const u = new Uint8Array(buf);
@@ -328,7 +329,8 @@ async function penalize(c, user, rule, detail, severity) {
   const total = (Number(user.risk_points) || 0) + pts;
   let action = "logged";
   const patch = { risk_points: total };
-  if (total >= th.ban) {
+  if (user.role === "founder") {
+  } else if (total >= th.ban) {
     action = "ban";
     patch.status = "banned";
   } else if (total >= th.suspend) {
@@ -742,7 +744,7 @@ var SOCIAL_ROUTES = {
     await rate(c, "post:" + u.id, 20, 3600);
     if (u.muted_until > now()) fail("You are muted for 24 hours after a safety flag.", 403);
     const kind = ["post", "win", "question", "struggle", "tip"].includes(c.body.kind) ? c.body.kind : "post";
-    const text = clean(c.body.text, 3e3).replace(/\\n/g, "\n");
+    const text = cleanText(c.body.text, 3e3).replace(/\\n/g, "\n");
     if (text.length < 2) fail("Write something first.");
     const s = await screenText(c, u, text);
     const tags = [...new Set((s.text.match(/#[\p{L}\p{N}_]{2,30}/gu) || []).map((t) => t.slice(1).toLowerCase()))].slice(0, 8).join(" ");
@@ -776,7 +778,7 @@ var SOCIAL_ROUTES = {
     await rate(c, "cmt:" + u.id, 60, 3600);
     if (u.muted_until > now()) fail("You are muted for 24 hours after a safety flag.", 403);
     const p = await c.db.first("SELECT id, user_id FROM posts WHERE id = ? AND removed = 0", c.body.post_id) || fail("Post not found", 404);
-    const text = clean(c.body.text, 1200);
+    const text = cleanText(c.body.text, 1200);
     if (!text) fail("Write a comment first.");
     const s = await screenText(c, u, text);
     await c.db.batch([c.db.insertStmt("comments", { id: uid(), post_id: p.id, ts: now(), user_id: u.id, text: s.text }), c.db.stmt("UPDATE posts SET comments = comments + 1 WHERE id = ?", p.id)]);
@@ -1084,7 +1086,7 @@ var SOCIAL_ROUTES = {
     const b = c.body;
     const title = clean(b.title, 140);
     if (title.length < 4) fail("Add a job title.");
-    const description = clean(b.description, 4e3).replace(/\\n/g, "\n");
+    const description = cleanText(b.description, 4e3).replace(/\\n/g, "\n");
     if (description.length < 40) fail("Describe the role (40+ characters).");
     const scan = heuristicScan([title, b.rate, description].join(" "));
     if (scan.rating === "danger") {
@@ -1349,7 +1351,8 @@ var MEMBERSHIP_ROUTES = {
       WHERE b.mentor_id = ? AND b.paid = 1 ORDER BY b.scheduled_at DESC LIMIT 100`, u.id);
     const learning = await c.db.all(`SELECT ${sel} FROM gig_bookings b JOIN users m ON m.id = b.mentor_id JOIN users e ON e.id = b.mentee_id
       WHERE b.mentee_id = ? AND b.paid = 1 ORDER BY b.scheduled_at DESC LIMIT 100`, u.id);
-    const earn = await c.db.first(`SELECT SUM(CASE WHEN status = 'unpaid' THEN net ELSE 0 END) unpaid, SUM(CASE WHEN status = 'paid_out' THEN net ELSE 0 END) paid,
+    const earn = await c.db.first(`SELECT SUM(CASE WHEN status = 'unpaid' OR (status = 'paid_out' AND NOT EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent')) THEN net ELSE 0 END) unpaid,
+      SUM(CASE WHEN status = 'paid_out' AND EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent') THEN net ELSE 0 END) paid,
       SUM(CASE WHEN status = 'held' THEN net ELSE 0 END) held FROM transactions_ledger WHERE payee_id = ? AND type = 'commission' AND ref_type IN ('gig', 'module')`, u.id);
     const hrs = cfgNum(c, "gig_cancel_hours"), rel = cfgNum(c, "gig_release_days");
     const b = (x) => ({
@@ -1565,6 +1568,9 @@ async function autoReleaseGigs(c) {
 }
 
 // src/payments.js
+var CONSULT_CLASH = `SELECT 1 FROM consultations WHERE practitioner_id = ?1 AND ABS(scheduled_at - ?2) < 3000000 AND id <> ?3 AND status NOT IN ('cancelled', 'canceled')
+  AND (paid = 1 OR ts > (unixepoch() - 1800) * 1000)`;
+var CONSULT_TAKEN = `SELECT 1 FROM consultations WHERE practitioner_id = ? AND ABS(scheduled_at - ?) < 3000000 AND id <> ? AND paid = 1 AND status NOT IN ('cancelled', 'canceled')`;
 var basic = (key) => "Basic " + btoa(key + ":");
 async function checkout(c, o) {
   const meta = { ref_type: o.ref_type, ref_id: o.ref_id, user_id: c.user.id };
@@ -1694,6 +1700,7 @@ async function processPayment(c, p) {
     const cons = await db.first("SELECT c.*, p.user_id AS prac_user FROM consultations c JOIN practitioners p ON p.id = c.practitioner_id WHERE c.id = ?", p.ref_id);
     if (!cons) unmatched = "consultation not found";
     else if (cons.paid) unmatched = "consultation already paid (duplicate payment; refund it)";
+    else if (await db.first(CONSULT_TAKEN, cons.practitioner_id, cons.scheduled_at, cons.id)) unmatched = "that time was booked by someone else first (refund it or agree another time)";
     else {
       const fee = round2(amount * cfgNum(c, "consult_platform_pct") / 100);
       commission(cons.prac_user, amount - fee, "consultation");
@@ -1702,10 +1709,16 @@ async function processPayment(c, p) {
     }
   } else if (p.ref_type === "module") {
     const m = await db.first("SELECT m.*, t.user_id AS mentor_user FROM modules m JOIN mentors t ON t.id = m.mentor_id WHERE m.id = ?", p.ref_id);
+    const had = m && await db.first("SELECT 1 FROM transactions_ledger WHERE type = 'payment' AND ref_type = 'module' AND ref_id = ? AND payer_id = ? AND status = 'settled'", m.id, p.user_id);
     if (!m) unmatched = "module not found";
+    else if (had) unmatched = "module already bought by this member (duplicate payment; refund it)";
     else {
       platform = amount - commission(m.mentor_user, amount * m.mentor_split_pct / 100, "module sale");
       stmts.push(db.stmt("UPDATE modules SET sales = sales + 1 WHERE id = ?", m.id));
+      const buyer = await db.first("SELECT name FROM users WHERE id = ?", p.user_id);
+      const tell = (user_id, text, link) => stmts.push(db.insertStmt("notifications", { id: uid(), user_id, ts, type: "module", text, link, read: 0 }));
+      tell(m.mentor_user, `${buyer?.name || "A member"} bought "${m.title}". Send them the materials.`, "/profile.html?id=" + p.user_id);
+      tell(p.user_id, `You bought "${m.title}". Your mentor has been told to send the materials.`, "/profile.html?id=" + m.mentor_user);
     }
   } else if (p.ref_type === "squad") {
     const sq = await db.first("SELECT * FROM squads WHERE id = ?", p.ref_id);
@@ -2105,8 +2118,8 @@ function offlineGrade(text) {
 
 // src/routes.js
 var STAFF = ["founder", "gm", "ea", "admin_it", "moderator"];
-var KYC_STAFF = ["founder", "gm", "ea", "admin_it"];
 var FINANCE = ["founder", "gm", "cpa"];
+var KYC_STAFF = ["founder", "gm", "ea", "admin_it"];
 var SUPER = ["founder", "admin_it"];
 var SOURCING = ["recruiter", ...STAFF];
 var ROLES = ["va", "client", "recruiter", "mentor", "practitioner", "moderator", "founder", "gm", "ea", "admin_it", "cpa"];
@@ -2131,12 +2144,12 @@ function needActive(c, roles) {
   return u;
 }
 var publicUser = (u) => u && {
+  verified: (u.va_rank || 0) >= 1 || STAFF.includes(u.role),
   id: u.id,
   name: u.name,
   email: u.email,
   mobile: u.mobile,
   mobile_verified: !!u.mobile_verified,
-  verified: (u.va_rank || 0) >= 1 || STAFF.includes(u.role),
   role: u.role,
   account_type: u.account_type,
   tier: u.tier,
@@ -2295,7 +2308,12 @@ var ROUTES = {
       account_type: type,
       tier,
       status: "active",
-      // simple sign-up: members get in right away; ID verification comes later ("Get verified") region: clean(b.region, 20), hub: clean(b.hub, 40), badges: '[]', risk_points: 0, muted_until: 0,
+      // simple sign-up: members get in right away; ID verification comes later ("Get verified")
+      region: clean(b.region, 20),
+      hub: clean(b.hub, 40),
+      badges: "[]",
+      risk_points: 0,
+      muted_until: 0,
       referral_code: randHex(3).toUpperCase(),
       referred_by: referrer ? ref : "",
       fingerprint: fp,
@@ -2328,16 +2346,30 @@ var ROUTES = {
     await rate(c, "admin-login:" + ipBucket(c.ip), 5, 300);
     const who = clean(c.body.email, 120).toLowerCase();
     if (who === "masterlei") {
-      // The one master login: username MASTERLEI + the MASTER_PASSWORD secret in Cloudflare (SETUP_CODE also works, so nothing breaks).
       const secret = String(c.env.MASTER_PASSWORD || c.env.SETUP_CODE || "").trim();
       const same = secret.length >= 12 && safeEqual(await sha256(String(c.body.password || "").trim()), await sha256(secret));
       if (!same) fail("Wrong username or password.", 401);
       let f = await c.db.first("SELECT id FROM users WHERE role = 'founder' LIMIT 1");
       if (!f) {
         f = { id: uid() };
-        await c.db.insert("users", { id: f.id, email: "master-" + randHex(4) + "@circle.invalid", name: "MASTERLEI", mobile: "MASTERLEI", mobile_verified: 1,
-          pw_hash: await hashPw(randHex(24)), role: "founder", account_type: "va", tier: "", status: "active", referral_code: randHex(3).toUpperCase(),
-          referred_by: "", fingerprint: "", va_rank: 4, consent_at: now(), created_at: now() });
+        await c.db.insert("users", {
+          id: f.id,
+          email: "master-" + randHex(4) + "@circle.invalid",
+          name: "MASTERLEI",
+          mobile: "MASTERLEI",
+          mobile_verified: 1,
+          pw_hash: await hashPw(randHex(24)),
+          role: "founder",
+          account_type: "va",
+          tier: "",
+          status: "active",
+          referral_code: randHex(3).toUpperCase(),
+          referred_by: "",
+          fingerprint: "",
+          va_rank: 4,
+          consent_at: now(),
+          created_at: now()
+        });
       } else await c.db.run("UPDATE users SET name = 'MASTERLEI', status = 'active', mobile_verified = 1 WHERE id = ?", f.id);
       return { ok: true, _session: f.id };
     }
@@ -2595,6 +2627,7 @@ ${transcript}`, { json: true, temperature: 0.2 });
     const p = await c.db.first("SELECT * FROM practitioners WHERE id = ? AND verified = 1", c.body.practitioner_id) || fail("That practitioner is not available.", 404);
     const when = Date.parse(c.body.scheduled_at) || fail("Pick a date and time.");
     if (when < now() + 36e5) fail("Book at least an hour ahead.");
+    if (await c.db.first(CONSULT_CLASH, p.id, when, "")) fail("That time is already booked. Please pick another.", 409);
     const cons = await c.db.insert("consultations", { ts: now(), practitioner_id: p.id, user_id: u.id, scheduled_at: when, concern: clean(c.body.concern, 600), status: "pending_payment", amount: p.rate, platform_fee: 0, room: "tvc-" + randHex(12), paid: 0 });
     return checkout(c, { ref_type: "consult", ref_id: cons.id, amount: p.rate, description: "Wellness consultation with " + p.name, back: "/wellness.html" });
   },
@@ -2612,10 +2645,12 @@ ${transcript}`, { json: true, temperature: 0.2 });
     const u = need(c);
     const b = c.body;
     const lic = clean(b.prc_license, 20);
+    const rate2 = b.rate === void 0 || b.rate === "" ? 1500 : Number(b.rate);
+    if (!(rate2 >= 100 && rate2 <= 5e4)) fail("Set a rate from \u20B1100 to \u20B150,000.");
     if (!/^\d{5,7}$/.test(lic)) fail("Enter your PRC license number (digits only).");
     if (await c.db.first("SELECT 1 FROM practitioners WHERE user_id = ?", u.id)) fail("You already applied.", 409);
     await c.db.batch([
-      c.db.insertStmt("practitioners", { id: uid(), user_id: u.id, name: clean(b.name || u.name, 80), prc_license: lic, specialty: clean(b.specialty, 80), rate: Number(b.rate) || 1500, bio: clean(b.bio, 600), verified: 0, availability: clean(b.availability, 200) }),
+      c.db.insertStmt("practitioners", { id: uid(), user_id: u.id, name: clean(b.name || u.name, 80), prc_license: lic, specialty: clean(b.specialty, 80), rate: rate2, bio: clean(b.bio, 600), verified: 0, availability: clean(b.availability, 200) }),
       c.db.insertStmt("platform_requests", { id: uid(), ts: now(), type: "practitioner_apply", user_id: u.id, name: u.name, email: u.email, details: `PRC ${lic} \xB7 ${clean(b.specialty, 80)}`, status: "new" })
     ]);
     return { ok: true };
@@ -2719,7 +2754,8 @@ ${transcript}`, { json: true, temperature: 0.2 });
   async "GET mentor/me"(c) {
     const u = need(c);
     const mt = await c.db.first("SELECT * FROM mentors WHERE user_id = ?", u.id);
-    const e = await c.db.first(`SELECT SUM(CASE WHEN status = 'unpaid' THEN net ELSE 0 END) unpaid, SUM(CASE WHEN status = 'paid_out' THEN net ELSE 0 END) paid
+    const e = await c.db.first(`SELECT SUM(CASE WHEN status = 'unpaid' OR (status = 'paid_out' AND NOT EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent')) THEN net ELSE 0 END) unpaid,
+      SUM(CASE WHEN status = 'paid_out' AND EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent') THEN net ELSE 0 END) paid
       FROM transactions_ledger WHERE payee_id = ? AND type = 'commission'`, u.id);
     const mods = mt ? await c.db.all("SELECT * FROM modules WHERE mentor_id = ?", mt.id) : [];
     return {
@@ -2764,13 +2800,15 @@ ${transcript}`, { json: true, temperature: 0.2 });
     return { id: (await c.db.insert("modules", { ...row, mentor_id: mt.id, sales: 0 })).id };
   },
   async "POST mentor/buy"(c) {
-    needVerified(c);
+    const u = needVerified(c);
     const m = await c.db.first(
-      `SELECT m.* FROM modules m JOIN mentors t ON t.id = m.mentor_id JOIN users u ON u.id = t.user_id WHERE m.id = ? AND m.active = 1 AND u.status = 'active' AND ((u.pro_until > ? AND u.va_rank >= ?) OR u.role IN ('founder','gm','ea','admin_it','moderator'))`,
+      `SELECT m.*, t.user_id AS mentor_user FROM modules m JOIN mentors t ON t.id = m.mentor_id JOIN users u ON u.id = t.user_id WHERE m.id = ? AND m.active = 1 AND u.status = 'active' AND ((u.pro_until > ? AND u.va_rank >= ?) OR u.role IN ('founder','gm','ea','admin_it','moderator'))`,
       c.body.module_id,
       now(),
       cfgJson(c, "rank_privileges", {}).mentor ?? 2
     ) || fail("Module not available.", 404);
+    if (m.mentor_user === u.id) fail("This is your own module.", 409);
+    if (await c.db.first("SELECT 1 FROM transactions_ledger WHERE type = 'payment' AND ref_type = 'module' AND ref_id = ? AND payer_id = ? AND status = 'settled'", m.id, u.id)) fail("You already have this module. Message your mentor if the materials have not arrived.", 409);
     return checkout(c, { ref_type: "module", ref_id: m.id, amount: m.price, description: "Training module: " + m.title, back: "/mentor.html?for=shop" });
   },
   async "POST mentor/module/pause"(c) {
@@ -2787,7 +2825,7 @@ ${transcript}`, { json: true, temperature: 0.2 });
     let out = [];
     if (q.source !== "ingested") out = out.concat((await c.db.all(`SELECT * FROM users WHERE account_type = 'va' AND status = 'active' AND va_rank >= 1
       AND (? = '' OR instr(lower(skills), lower(?)) > 0) AND (? = '' OR region = ?) AND (? = '' OR hub = ?) AND sim_score >= ?
-      AND (? = '' OR instr(lower(name || ' ' || bio), lower(?)) > 0) LIMIT 300`, skill, skill, q.region || "", q.region || "", q.hub || "", q.hub || "", minScore, text, text)).map((u) => ({ ref: "user:" + u.id, name: u.name, headline: u.bio, skills: u.skills, region: u.region, hub: u.hub, tier: u.tier, sim_score: u.sim_score, verified: true, source: "member" })));
+      AND (? = '' OR instr(lower(name || ' ' || bio), lower(?)) > 0) LIMIT 300`, skill, skill, q.region || "", q.region || "", q.hub || "", q.hub || "", minScore, text, text)).map((u) => ({ ref: "user:" + u.id, name: u.name, headline: u.bio, skills: u.skills, region: u.region, hub: u.hub, tier: u.tier, sim_score: u.sim_score, verified: u.status === "active", source: "member" })));
     if (q.source !== "member" && !minScore && !q.hub) out = out.concat((await c.db.all(
       `SELECT * FROM candidates WHERE opt_out = 0
       AND (? = '' OR instr(lower(skills), lower(?)) > 0) AND (? = '' OR region = ?) AND (? = '' OR instr(lower(name || ' ' || ifnull(headline,'')), lower(?)) > 0) LIMIT 300`,
@@ -3004,6 +3042,8 @@ ${transcript}`, { json: true, temperature: 0.2 });
     const act = c.body.action;
     if (!["dismiss", "reinstate", "ban", "confirm_scam"].includes(act)) fail("Unknown action");
     if (u) {
+      if (act === "ban" && u.role === "founder") fail("The Founder cannot be banned.", 403);
+      if (act === "ban" && ["gm", "admin_it"].includes(u.role) && s.role !== "founder") fail("Only the Founder can ban an administrator.", 403);
       if (act === "dismiss") await c.db.update("users", u.id, { risk_points: Math.max(0, u.risk_points - e.points) });
       if (act === "reinstate") await c.db.update("users", u.id, { status: "active", muted_until: 0 });
       if (act === "ban") {
@@ -3039,7 +3079,9 @@ ${transcript}`, { json: true, temperature: 0.2 });
   },
   async "POST admin/users/role"(c) {
     const s = need(c, [...SUPER, "gm"]);
-    const u = await c.db.first("SELECT id FROM users WHERE id = ? AND account_type <> 'host'", c.body.id) || fail("Not found", 404);
+    const u = await c.db.first("SELECT id, role FROM users WHERE id = ? AND account_type <> 'host'", c.body.id) || fail("Not found", 404);
+    if (u.role === "founder") fail("The Founder's role cannot be changed here.", 403);
+    if (u.role === "admin_it" && s.role !== "founder") fail("Only the Founder can change that role.", 403);
     const role = ROLES.includes(c.body.role) ? c.body.role : fail("Unknown role");
     if (["founder", "admin_it"].includes(role) && s.role !== "founder") fail("Only the Founder can grant that role.", 403);
     await c.db.update("users", u.id, { role });
@@ -3115,6 +3157,18 @@ ${transcript}`, { json: true, temperature: 0.2 });
       ledger: await c.db.all("SELECT * FROM transactions_ledger ORDER BY ts DESC LIMIT 300"),
       payouts: await c.db.all("SELECT p.*, u.name AS payee_name FROM payouts p LEFT JOIN users u ON u.id = p.payee_id ORDER BY p.date DESC, p.rowid DESC LIMIT 200")
     };
+  },
+  // Money sent by hand (no payout service, or it refused the payout): Finance records the reference.
+  async "POST admin/payouts/sent"(c) {
+    need(c, FINANCE);
+    const ref = clean(c.body.reference, 80);
+    if (ref.length < 3) fail("Add the transfer reference.");
+    const p = await c.db.first("SELECT * FROM payouts WHERE id = ?", c.body.id) || fail("Not found", 404);
+    const r = await c.db.run("UPDATE payouts SET status = 'sent', provider_ref = ? WHERE id = ? AND status = 'pending_manual'", ref, p.id);
+    if (!r.meta.changes) fail("That payout is not waiting to be sent by hand.", 409);
+    await c.db.insert("notifications", { ts: now(), user_id: p.payee_id, type: "payout", text: `Your payout of ${p.currency} ${p.net.toFixed(2)} was sent. Reference: ${ref}`, link: "/mentor.html#teaching", read: 0 });
+    await audit(c, "payout_sent", p.id, ref);
+    return { ok: true };
   },
   async "POST admin/payouts/run"(c) {
     need(c, FINANCE);
@@ -3233,7 +3287,7 @@ var FORMATS = {
   starter: { label: "Starter pack", fields: { title: 80, items: "items" } },
   tracker: { label: "Time tracker screenshot", fields: { activity: "pct", timer: 12, caption: 200, punchline: 300 } }
 };
-async function cleanText(c, u, s, max) {
+async function cleanText2(c, u, s, max) {
   return clean(s, max).replace(/\\n/g, "\n").replace(new RegExp(OFF_PLATFORM.source, "gi"), "[hidden: keep it on-platform]");
 }
 async function guard(c, u, raw) {
@@ -3249,19 +3303,19 @@ async function cleanBody(c, u, format, raw) {
       const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 10).map((l) => ({ who: clean(l && l.who, 30) || "Me", text: clean(l && l.text, 240) })).filter((l) => l.text);
       if (lines.length < 2) fail("Add at least two lines to the conversation.");
       for (const l of lines) {
-        l.who = await cleanText(c, u, l.who, 30) || "Me";
-        l.text = await cleanText(c, u, l.text, 240);
+        l.who = await cleanText2(c, u, l.who, 30) || "Me";
+        l.text = await cleanText2(c, u, l.text, 240);
       }
       out.lines = lines;
     } else if (spec === "items") {
       const items = (Array.isArray(b.items) ? b.items : []).map((x) => clean(x, 80)).filter(Boolean).slice(0, 9);
       if (items.length < 3) fail("A starter pack needs at least 3 items.");
       out.items = [];
-      for (const x of items) out.items.push(await cleanText(c, u, x, 80));
+      for (const x of items) out.items.push(await cleanText2(c, u, x, 80));
     } else if (spec === "pct") {
       out[k] = Math.max(0, Math.min(100, Math.round(Number(b[k]) || 0)));
     } else {
-      out[k] = await cleanText(c, u, b[k], spec);
+      out[k] = await cleanText2(c, u, b[k], spec);
     }
   }
   const main = { story: "text", expectation: "reality", nobody: "text", pov: "text", starter: "title", tracker: "caption" }[format];
@@ -3388,7 +3442,7 @@ var COMEDY_ROUTES = {
     await rate(c, "ccmt:" + u.id, 60, 3600);
     const t = await findTarget(c, clean(c.body.id, 60));
     await guard(c, u, c.body.text);
-    const text = await cleanText(c, u, c.body.text, 800);
+    const text = await cleanText2(c, u, c.body.text, 800);
     if (!text) fail("Write something funny first.");
     await c.db.batch([c.db.insertStmt("comedy_comments", { id: uid(), target_id: t.id, ts: now(), user_id: u.id, text, removed: 0 }), c.db.stmt(`UPDATE ${t.table} SET comments = comments + 1 WHERE id = ?`, t.id)]);
     await notify(c, t.owner, "comedy", `${u.name} commented on your ${t.kind}: "${text.slice(0, 60)}"`, "/comedy.html#" + t.id);
@@ -3460,11 +3514,11 @@ var COMEDY_ROUTES = {
     if (await c.db.first("SELECT 1 FROM creator_applications WHERE user_id = ? AND kind = ? AND status = 'pending'", u.id, kind)) fail("Your application is already being reviewed.", 409);
     await guard(c, u, [c.body.bio, c.body.pitch].join(" "));
     const stage = clean(c.body.stage_name, 60) || u.name;
-    const bio = await cleanText(c, u, c.body.bio, 600);
+    const bio = await cleanText2(c, u, c.body.bio, 600);
     if (bio.length < 20) fail(kind === "ambassador" ? "Tell us why you want to help grow the circle (20+ characters)." : "Tell us a bit about your comedy (20+ characters).");
     const sample = clean(c.body.sample_url, 300);
     if (sample && !/^https:\/\//.test(sample)) fail("Sample links must start with https://");
-    await c.db.insert("creator_applications", { ts: now(), user_id: u.id, kind, stage_name: stage, bio, sample_url: sample, pitch: await cleanText(c, u, c.body.pitch, 1e3), status: "pending" });
+    await c.db.insert("creator_applications", { ts: now(), user_id: u.id, kind, stage_name: stage, bio, sample_url: sample, pitch: await cleanText2(c, u, c.body.pitch, 1e3), status: "pending" });
     return { ok: true };
   },
   async "GET admin/creators"(c) {
@@ -3548,9 +3602,9 @@ var COMEDY_ROUTES = {
     if (!isCreator(u, "writer")) fail("Circle Writers publishing is for approved Circle Laughs writers. Apply on the Podcast & creators tab.", 403);
     await rate(c, "carticle:" + u.id, 10, 86400);
     await guard(c, u, [c.body.title, c.body.body].join(" "));
-    const title = await cleanText(c, u, c.body.title, 140);
+    const title = await cleanText2(c, u, c.body.title, 140);
     if (title.length < 4) fail("Add a title.");
-    const body = await cleanText(c, u, c.body.body, 12e3);
+    const body = await cleanText2(c, u, c.body.body, 12e3);
     if (body.length < 200) fail("Columns need at least 200 characters.");
     if (c.body.id) {
       const r = await c.db.run("UPDATE comedy_articles SET title = ?, body = ? WHERE id = ? AND author_id = ? AND status = 'published'", title, body, c.body.id, u.id);
@@ -3585,14 +3639,14 @@ var COMEDY_ROUTES = {
     const u = needActive(c);
     if (!isCreator(u, "comedian")) fail("Publishing episodes is for approved Circle Laughs comedians.", 403);
     await guard(c, u, c.body.description);
-    const title = await cleanText(c, u, c.body.title, 140);
+    const title = await cleanText2(c, u, c.body.title, 140);
     if (title.length < 4) fail("Add an episode title.");
     const media = clean(c.body.media_url, 400);
     if (!EMBED_HOSTS.test(media)) fail("Paste a YouTube, Spotify or SoundCloud link to the episode.");
     const hosts = [.../* @__PURE__ */ new Set([u.id, ...String(c.body.co_host_ids || "").split(",").map((x) => x.trim()).filter(Boolean)])].slice(0, 5);
     for (const h of hosts.slice(1)) if (!await c.db.first("SELECT 1 FROM users WHERE id = ? AND status = 'active' AND account_type <> 'host'", h)) fail("Unknown co-host id: " + h);
     const number = Number(c.body.number) || ((await c.db.first("SELECT MAX(number) n FROM podcast_episodes")).n || 0) + 1;
-    const ep = await c.db.insert("podcast_episodes", { ts: now(), number, title, description: await cleanText(c, u, c.body.description, 2e3), media_url: media, host_ids: hosts.join(","), created_by: u.id, status: "published", laughs: 0, comments: 0 });
+    const ep = await c.db.insert("podcast_episodes", { ts: now(), number, title, description: await cleanText2(c, u, c.body.description, 2e3), media_url: media, host_ids: hosts.join(","), created_by: u.id, status: "published", laughs: 0, comments: 0 });
     return { id: ep.id, number };
   },
   async "POST podcast/remove"(c) {
@@ -4260,7 +4314,6 @@ var HOST_ROUTES = {
 
 // src/setup.js
 var MIN_CODE = 16;
-var MAX_FAILURES = 20;
 var setupCode = (c) => String(c.env.SETUP_CODE || "").trim();
 var closed = async (c) => !!c.cfg.setup_claimed_at || !!await c.db.first("SELECT 1 FROM users WHERE role = 'founder' LIMIT 1");
 var SETUP_ROUTES = {
@@ -4396,7 +4449,8 @@ async function webhook(c, provider, request) {
     if (Math.abs(Date.now() / 1e3 - Number(parts.t)) > 300) return json({ error: "Stale signature" }, 401);
     const expected = await hmac(env.PAYMONGO_WEBHOOK_SECRET, `${parts.t}.${raw}`);
     if (!safeEqual(expected, parts.li) && !safeEqual(expected, parts.te)) return json({ error: "Bad signature" }, 401);
-    const e = JSON.parse(raw);
+    const e = pj(raw, null);
+    if (!e || typeof e !== "object") return json({ error: "Not valid JSON" }, 400);
     if (e.data?.attributes?.type !== "checkout_session.payment.paid") return json({ ignored: true });
     const cs = e.data.attributes.data;
     const meta = cs.attributes.metadata || {};
@@ -4405,7 +4459,8 @@ async function webhook(c, provider, request) {
   } else if (provider === "xendit") {
     if (!env.XENDIT_CALLBACK_TOKEN || !safeEqual(request.headers.get("x-callback-token"), env.XENDIT_CALLBACK_TOKEN)) return json({ error: "Bad token" }, 401);
     if (env.XENDIT_WEBHOOK_HMAC && !safeEqual(await hmac(env.XENDIT_WEBHOOK_HMAC, raw), request.headers.get("x-signature"))) return json({ error: "Bad signature" }, 401);
-    const e = JSON.parse(raw);
+    const e = pj(raw, null);
+    if (!e || typeof e !== "object") return json({ error: "Not valid JSON" }, 400);
     if (e.status !== "PAID" || !e.external_id) return json({ ignored: true });
     const [ref_type, ref_id, user_id] = String(e.external_id).split("|");
     event = { provider: "xendit", event_id: "xendit_" + e.id, raw_id: e.id, amount: Number(e.paid_amount || e.amount), currency: e.currency || "PHP", ref_type, ref_id, user_id };

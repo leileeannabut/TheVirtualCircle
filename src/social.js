@@ -1,5 +1,5 @@
 // Community layer: feed, profiles, connections, notifications, DMs, Circle BFF, learning + CMS, Pro, direct job posts.
-import { fail, now, uid, pj, clean, cfgNum, cfgJson, rate, audit } from './lib.js';
+import { fail, now, uid, pj, clean, cleanText, cfgNum, cfgJson, rate, audit } from './lib.js';
 import { screenText, heuristicScan } from './services.js';
 import { checkout } from './payments.js';
 import { need, needActive, cardUser, addBadge, dmId, STAFF } from './routes.js';
@@ -122,7 +122,7 @@ export const SOCIAL_ROUTES = {
     const u = needPriv(c, 'post_feed'); await rate(c, 'post:' + u.id, 20, 3600);
     if (u.muted_until > now()) fail('You are muted for 24 hours after a safety flag.', 403);
     const kind = ['post', 'win', 'question', 'struggle', 'tip'].includes(c.body.kind) ? c.body.kind : 'post';
-    const text = clean(c.body.text, 3000).replace(/\\n/g, '\n'); if (text.length < 2) fail('Write something first.');
+    const text = cleanText(c.body.text, 3000).replace(/\\n/g, '\n'); if (text.length < 2) fail('Write something first.');
     const s = await screenText(c, u, text);
     const tags = [...new Set((s.text.match(/#[\p{L}\p{N}_]{2,30}/gu) || []).map((t) => t.slice(1).toLowerCase()))].slice(0, 8).join(' ');
     const p = await c.db.insert('posts', { ts: now(), user_id: u.id, kind, text: s.text, hub: clean(c.body.hub, 40), tags, reactions: 0, comments: 0, boosted_until: 0, removed: 0 });
@@ -154,7 +154,7 @@ export const SOCIAL_ROUTES = {
     const u = needPriv(c, 'post_feed'); await rate(c, 'cmt:' + u.id, 60, 3600);
     if (u.muted_until > now()) fail('You are muted for 24 hours after a safety flag.', 403);
     const p = await c.db.first('SELECT id, user_id FROM posts WHERE id = ? AND removed = 0', c.body.post_id) || fail('Post not found', 404);
-    const text = clean(c.body.text, 1200); if (!text) fail('Write a comment first.');
+    const text = cleanText(c.body.text, 1200); if (!text) fail('Write a comment first.');
     const s = await screenText(c, u, text);
     await c.db.batch([c.db.insertStmt('comments', { id: uid(), post_id: p.id, ts: now(), user_id: u.id, text: s.text }), c.db.stmt('UPDATE posts SET comments = comments + 1 WHERE id = ?', p.id)]);
     await notify(c, p.user_id, 'comment', `${u.name} commented: "${s.text.slice(0, 80)}"`, '/feed.html#' + p.id);
@@ -413,7 +413,7 @@ export const SOCIAL_ROUTES = {
   async 'POST jobs/create'(c) {
     const u = needActive(c, ['client', 'recruiter', ...STAFF]);
     const b = c.body; const title = clean(b.title, 140); if (title.length < 4) fail('Add a job title.');
-    const description = clean(b.description, 4000).replace(/\\n/g, '\n'); if (description.length < 40) fail('Describe the role (40+ characters).');
+    const description = cleanText(b.description, 4000).replace(/\\n/g, '\n'); if (description.length < 40) fail('Describe the role (40+ characters).');
     const scan = heuristicScan([title, b.rate, description].join(' '));
     if (scan.rating === 'danger') { fail('This post looks like a scam pattern (' + scan.flags.join(', ') + '). Legit jobs never ask VAs to pay, use crypto, or move to Telegram.'); }
     const id = uid();

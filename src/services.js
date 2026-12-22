@@ -10,7 +10,8 @@ export async function penalize(c, user, rule, detail, severity) {
   const total = (Number(user.risk_points) || 0) + pts;
   let action = 'logged';
   const patch = { risk_points: total };
-  if (total >= th.ban) { action = 'ban'; patch.status = 'banned'; }
+  if (user.role === 'founder') { /* never locked out by a rule: the points and the log are enough */ }
+  else if (total >= th.ban) { action = 'ban'; patch.status = 'banned'; }
   else if (total >= th.suspend) { action = 'suspend'; patch.status = 'suspended'; }
   else if (total >= th.mute) { action = 'mute_24h'; patch.muted_until = now() + 86400000; }
   else if (total >= th.warn) action = 'warn';

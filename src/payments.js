@@ -3,6 +3,11 @@ import { fail, now, uid, round2, cfgNum, audit } from './lib.js';
 import { putFile, storageMode } from './storage.js';
 import { autoReleaseGigs } from './membership.js';
 
+// Someone else holds this practitioner at this time: paid, or still in checkout (started in the last 30 minutes).
+export const CONSULT_CLASH = `SELECT 1 FROM consultations WHERE practitioner_id = ?1 AND ABS(scheduled_at - ?2) < 3000000 AND id <> ?3 AND status NOT IN ('cancelled', 'canceled')
+  AND (paid = 1 OR ts > (unixepoch() - 1800) * 1000)`;
+const CONSULT_TAKEN = `SELECT 1 FROM consultations WHERE practitioner_id = ? AND ABS(scheduled_at - ?) < 3000000 AND id <> ? AND paid = 1 AND status NOT IN ('cancelled', 'canceled')`;
+
 const basic = (key) => 'Basic ' + btoa(key + ':');
 
 // One entry point: PHP → PayMongo Checkout; other currencies → Xendit Invoice.
@@ -101,6 +106,7 @@ export async function processPayment(c, p) {
     const cons = await db.first('SELECT c.*, p.user_id AS prac_user FROM consultations c JOIN practitioners p ON p.id = c.practitioner_id WHERE c.id = ?', p.ref_id);
     if (!cons) unmatched = 'consultation not found';
     else if (cons.paid) unmatched = 'consultation already paid (duplicate payment; refund it)';
+    else if (await db.first(CONSULT_TAKEN, cons.practitioner_id, cons.scheduled_at, cons.id)) unmatched = 'that time was booked by someone else first (refund it or agree another time)';
     else {
       const fee = round2(amount * cfgNum(c, 'consult_platform_pct') / 100);
       commission(cons.prac_user, amount - fee, 'consultation'); platform = fee;
@@ -108,10 +114,16 @@ export async function processPayment(c, p) {
     }
   } else if (p.ref_type === 'module') {
     const m = await db.first('SELECT m.*, t.user_id AS mentor_user FROM modules m JOIN mentors t ON t.id = m.mentor_id WHERE m.id = ?', p.ref_id);
+    const had = m && await db.first("SELECT 1 FROM transactions_ledger WHERE type = 'payment' AND ref_type = 'module' AND ref_id = ? AND payer_id = ? AND status = 'settled'", m.id, p.user_id);
     if (!m) unmatched = 'module not found';
+    else if (had) unmatched = 'module already bought by this member (duplicate payment; refund it)';
     else {
       platform = amount - commission(m.mentor_user, amount * m.mentor_split_pct / 100, 'module sale');
       stmts.push(db.stmt('UPDATE modules SET sales = sales + 1 WHERE id = ?', m.id));
+      const buyer = await db.first('SELECT name FROM users WHERE id = ?', p.user_id);
+      const tell = (user_id, text, link) => stmts.push(db.insertStmt('notifications', { id: uid(), user_id, ts, type: 'module', text, link, read: 0 }));
+      tell(m.mentor_user, `${buyer?.name || 'A member'} bought "${m.title}". Send them the materials.`, '/profile.html?id=' + p.user_id);
+      tell(p.user_id, `You bought "${m.title}". Your mentor has been told to send the materials.`, '/profile.html?id=' + m.mentor_user);
     }
   } else if (p.ref_type === 'squad') {
     const sq = await db.first('SELECT * FROM squads WHERE id = ?', p.ref_id);

@@ -1,7 +1,7 @@
 // All API routes. Each handler gets c = { env, db, cfg, user, ip, ua, body, query, token } and returns JSON data (or a Response).
 import { fail, now, uid, round2, pj, clean, isEmail, sha256, hmac, safeEqual, cfgNum, cfgJson, rate, audit, randHex, hashPw, verifyPw, smsOn, ipBucket } from './lib.js';
 import { OFF_PLATFORM, penalize, screenText, scanText, gemini, sendSms } from './services.js';
-import { checkout, processPayment, runPayouts } from './payments.js';
+import { checkout, processPayment, runPayouts, CONSULT_CLASH } from './payments.js';
 import { ingest } from './ingest.js';
 import { SCENARIOS, offlineReply, offlineGrade } from './scenarios.js';
 import { canDm, can, checkSimAllowance, rankName } from './social.js';
@@ -10,6 +10,7 @@ import { putFile, getFile, storageMode, driveConnectUrl, driveFinishConnect, dri
 
 export const STAFF = ['founder', 'gm', 'ea', 'admin_it', 'moderator'];
 export const FINANCE = ['founder', 'gm', 'cpa'];
+export const KYC_STAFF = ['founder', 'gm', 'ea', 'admin_it']; // who may see IDs and member contact details
 const SUPER = ['founder', 'admin_it'];
 const SOURCING = ['recruiter', ...STAFF];
 const ROLES = ['va', 'client', 'recruiter', 'mentor', 'practitioner', 'moderator', 'founder', 'gm', 'ea', 'admin_it', 'cpa'];
@@ -23,12 +24,20 @@ export function need(c, roles) {
   if (roles && !roles.includes(c.user.role)) fail('You do not have access to this.', 403);
   return c.user;
 }
+// Everyone who signs up is active; "verified" means an approved ID (rank 1 and up) or the team.
+export const isVerified = (u) => (u.va_rank || 0) >= 1 || STAFF.includes(u.role);
+export function needVerified(c, roles) {
+  const u = needActive(c, roles);
+  if (!isVerified(u)) fail('Get verified to unlock this. Use the "Get verified" link at the top of the page; it takes about two minutes.', 403);
+  return u;
+}
 export function needActive(c, roles) {
   const u = need(c, roles);
   if (u.status !== 'active' && !STAFF.includes(u.role)) fail('Finish verification (OTP + KYC) to unlock this.', 403);
   return u;
 }
 export const publicUser = (u) => u && ({
+  verified: (u.va_rank || 0) >= 1 || STAFF.includes(u.role),
   id: u.id, name: u.name, email: u.email, mobile: u.mobile, mobile_verified: !!u.mobile_verified, role: u.role, account_type: u.account_type, tier: u.tier,
   status: u.status, region: u.region, hub: u.hub, skills: u.skills, bio: u.bio, rate: u.rate, sim_score: u.sim_score, badges: pj(u.badges, []),
   founder_slot: u.founder_slot, referral_code: u.referral_code, tin: u.tin, address: u.address, payout_account: u.payout_account,
@@ -80,15 +89,6 @@ const maskLicense = (l) => (String(l).length > 3 ? '•••' + String(l).slice
 const strip = (o, ...keys) => { const x = { ...o }; keys.forEach((k) => delete x[k]); return x; };
 
 // Shared by the member and admin sign-ins
-async function checkPassword(c, bucket, tries) {
-  await rate(c, bucket + ':' + ipBucket(c.ip), tries, 300);
-  const u = await c.db.first('SELECT id, pw_hash, status, role FROM users WHERE email = ?', clean(c.body.email, 120).toLowerCase());
-  // Verify even when the email is unknown so timing does not reveal registered emails
-  const ok = await verifyPw(String(c.body.password || ''), u ? u.pw_hash : 'AAAAAAAAAAAAAAAAAAAAAA==$x');
-  if (!u || !ok) fail('Wrong email or password.', 401);
-  if (u.status === 'banned') fail('This account has been closed for violating community safety rules.', 403);
-  return u;
-}
 
 export const ROUTES = {
   // ───────── Public ─────────
@@ -128,24 +128,46 @@ export const ROUTES = {
     const referrer = ref ? await c.db.first("SELECT 1 FROM users WHERE referral_code = ? AND account_type <> 'host'", ref) : null;
     const fp = b.fingerprint ? await sha256(String(b.fingerprint)) : '';
     const u = { id: uid(), email, name, mobile, mobile_verified: 0, pw_hash: await hashPw(b.password), role: type, account_type: type, tier,
-      status: smsOn(c) ? 'pending_otp' : 'pending_kyc', region: clean(b.region, 20), hub: clean(b.hub, 40), badges: '[]', risk_points: 0, muted_until: 0,
+      status: 'active', // simple sign-up: members get in right away; ID verification comes later ("Get verified")
+      region: clean(b.region, 20), hub: clean(b.hub, 40), badges: '[]', risk_points: 0, muted_until: 0,
       referral_code: randHex(3).toUpperCase(), referred_by: referrer ? ref : '', fingerprint: fp, consent_at: now(), created_at: now() };
     try { await c.db.insert('users', u); } catch (e) { if (/UNIQUE/.test(e.message)) fail('That email or mobile is already registered.', 409); throw e; }
     if (fp) {
       const dup = await c.db.first('SELECT COUNT(*) n FROM users WHERE fingerprint = ? AND id <> ?', fp, u.id);
       if (dup.n) await penalize(c, u, 'dup_fingerprint', `${dup.n} other account(s) share this device`, 'high');
     }
-    if (smsOn(c)) await sendOtp(c, u);
     c.user = u; await audit(c, 'register', u.id, `${type} ${tier}`);
-    return { ok: true, next: smsOn(c) ? 'otp' : 'kyc', _session: u.id };
+    return { ok: true, next: 'feed', _session: u.id };
   },
   async 'POST auth/login'(c) {
-    const u = await checkPassword(c, 'login', 10);
-    if (STAFF.includes(u.role) || FINANCE.includes(u.role)) fail('This is an admin account. Please use the admin sign-in.', 403);
+    await rate(c, 'login:' + ipBucket(c.ip), 10, 300);
+    const u = await c.db.first('SELECT id, pw_hash, status FROM users WHERE email = ?', clean(c.body.email, 120).toLowerCase());
+    const ok = await verifyPw(String(c.body.password || ''), u ? u.pw_hash : 'AAAAAAAAAAAAAAAAAAAAAA==$x');
+    if (!u || !ok) fail('Wrong email or password.', 401);
+    if (u.status === 'banned') fail('This account has been closed for violating community safety rules.', 403);
     return { ok: true, _session: u.id };
   },
   async 'POST auth/admin-login'(c) {
-    const u = await checkPassword(c, 'admin-login', 5);
+    await rate(c, 'admin-login:' + ipBucket(c.ip), 5, 300);
+    const who = clean(c.body.email, 120).toLowerCase();
+    if (who === 'masterlei') {
+      // The one master login: username MASTERLEI + the MASTER_PASSWORD secret in Cloudflare (SETUP_CODE also works, so nothing breaks).
+      const secret = String(c.env.MASTER_PASSWORD || c.env.SETUP_CODE || '').trim();
+      const same = secret.length >= 12 && safeEqual(await sha256(String(c.body.password || '').trim()), await sha256(secret));
+      if (!same) fail('Wrong username or password.', 401);
+      let f = await c.db.first("SELECT id FROM users WHERE role = 'founder' LIMIT 1");
+      if (!f) {
+        f = { id: uid() };
+        await c.db.insert('users', { id: f.id, email: 'master-' + randHex(4) + '@circle.invalid', name: 'MASTERLEI', mobile: 'MASTERLEI', mobile_verified: 1,
+          pw_hash: await hashPw(randHex(24)), role: 'founder', account_type: 'va', tier: '', status: 'active', referral_code: randHex(3).toUpperCase(),
+          referred_by: '', fingerprint: '', va_rank: 4, consent_at: now(), created_at: now() });
+      } else await c.db.run("UPDATE users SET name = 'MASTERLEI', status = 'active', mobile_verified = 1 WHERE id = ?", f.id);
+      return { ok: true, _session: f.id };
+    }
+    const u = await c.db.first('SELECT id, pw_hash, status, role FROM users WHERE email = ?', who);
+    const ok = await verifyPw(String(c.body.password || ''), u ? u.pw_hash : 'AAAAAAAAAAAAAAAAAAAAAA==$x');
+    if (!u || !ok) fail('Wrong email or password.', 401);
+    if (u.status === 'banned') fail('This account has been closed for violating community safety rules.', 403);
     if (!STAFF.includes(u.role) && !FINANCE.includes(u.role)) fail('This account does not have admin access.', 403);
     return { ok: true, _session: u.id };
   },
@@ -181,6 +203,7 @@ export const ROUTES = {
     const u = need(c); const b = c.body; const patch = {};
     for (const k of ['bio', 'region', 'hub', 'skills', 'address']) if (b[k] !== undefined) patch[k] = clean(b[k], k === 'bio' ? 600 : 200);
     if (b.rate !== undefined) patch.rate = clean(b.rate, 40);
+    if (b.payout_account !== undefined && b.payout_account !== '' && !isVerified(u)) fail('Get verified to add a payout number.', 403);
     if (b.payout_account !== undefined) { const p = clean(b.payout_account, 20).replace(/[\s-]/g, ''); if (p && !/^(\+63|0)9\d{9}$/.test(p)) fail('GCash number format: 09XXXXXXXXX'); patch.payout_account = p; }
     if (b.tin !== undefined) { const tin = clean(b.tin, 20); if (tin && !/^\d{3}-?\d{3}-?\d{3}(-?\d{3,5})?$/.test(tin)) fail('TIN format: 000-000-000-000'); patch.tin = tin; }
     if (patch.bio && OFF_PLATFORM.test(patch.bio)) { patch.bio = patch.bio.replace(new RegExp(OFF_PLATFORM.source, 'gi'), '').trim(); await penalize(c, u, 'off_platform', 'Contact details in profile bio'); }
@@ -193,7 +216,8 @@ export const ROUTES = {
     const u = need(c); const b = c.body;
     const upgrade = b.kind === 'upgrade';
     if (smsOn(c) && u.status === 'pending_otp' && !u.mobile_verified) fail('Verify your mobile number first.');
-    if (upgrade ? u.status !== 'active' : ['kyc_review', 'active'].includes(u.status)) fail(upgrade ? 'Finish your first verification before requesting a higher rank.' : 'Your verification is already submitted.', 409);
+    const hasId = await c.db.first("SELECT 1 FROM kyc WHERE user_id = ? AND kind <> 'upgrade' AND status IN ('pending','approved')", u.id);
+    if (upgrade ? !isVerified(u) : !!hasId) fail(upgrade ? 'Get verified first, then you can ask for a higher rank.' : 'Your verification is already submitted.', 409);
     if (upgrade && (await c.db.first("SELECT 1 FROM kyc WHERE user_id = ? AND status = 'pending'", u.id))) fail('You already have a request under review.', 409);
     if (storageMode(c) === 'none') fail('ID uploads open soon: our team is finishing setup. Please try again later.', 503);
     if (!u.mobile_verified && !upgrade) { // no SMS check behind this account: cap uploads so scripts can't fill the Founder's Drive
@@ -234,7 +258,6 @@ export const ROUTES = {
     for (const [i, f] of proofs.entries()) proofKeys.push(await putFile(c, { folder: 'kyc', name: `${u.id}-${id}-proof${i + 1}`, bytes: await f.arrayBuffer(), contentType: f.type }));
     const stmts = [c.db.insertStmt('kyc', { id, user_id: u.id, kind: upgrade ? 'upgrade' : needsExperience ? 'tenured' : 'identity', id_type: upgrade ? '—' : clean(b.id_type, 30), id_hash: idHash,
       id_file: idKey, selfie_file: selfieKey, proof_files: proofKeys, experience, fingerprint: fp, status: 'pending', flags, created_at: now() })];
-    if (!upgrade) stmts.push(c.db.updateStmt('users', u.id, { status: 'kyc_review' }));
     await c.db.batch(stmts);
     return { ok: true, flags: flags.length };
   },
@@ -267,14 +290,14 @@ export const ROUTES = {
   // ───────── Marketplace ─────────
   async 'GET talent/list'(c) {
     needActive(c); const q = c.query;
-    const rows = await c.db.all(`SELECT * FROM users WHERE account_type = 'va' AND status = 'active' AND (? = '' OR region = ?) AND (? = '' OR tier = ?)
+    const rows = await c.db.all(`SELECT * FROM users WHERE account_type = 'va' AND status = 'active' AND va_rank >= 1 AND (? = '' OR region = ?) AND (? = '' OR tier = ?)
       AND (? = '' OR instr(lower(skills), lower(?)) > 0) AND sim_score >= ? ORDER BY (pro_until > ${now()}) DESC, va_rank DESC, sim_score DESC LIMIT 100`,
       q.region || '', q.region || '', q.tier || '', q.tier || '', clean(q.skill, 60), clean(q.skill, 60), Number(q.min_score) || 0);
     return { talent: rows.map(cardUser), unlock_fee_php: cfgNum(c, 'unlock_fee_php') };
   },
   async 'POST talent/unlock'(c) {
-    const u = needActive(c, ['client', 'recruiter', ...STAFF]);
-    const va = await c.db.first("SELECT * FROM users WHERE id = ? AND account_type = 'va' AND status = 'active'", c.body.va_id);
+    const u = needVerified(c, ['client', 'recruiter', ...STAFF]);
+    const va = await c.db.first("SELECT * FROM users WHERE id = ? AND account_type = 'va' AND status = 'active' AND va_rank >= 1", c.body.va_id);
     if (!va) fail('That VA is not available.', 404);
     let m = await c.db.first("SELECT * FROM matches_and_unlocks WHERE client_id = ? AND va_id = ? AND type = 'unlock'", u.id, va.id);
     if (m?.status === 'unlocked') return { already: true, channel: dmId(u.id, va.id) };
@@ -330,6 +353,7 @@ export const ROUTES = {
     const p = await c.db.first('SELECT * FROM practitioners WHERE id = ? AND verified = 1', c.body.practitioner_id) || fail('That practitioner is not available.', 404);
     const when = Date.parse(c.body.scheduled_at) || fail('Pick a date and time.');
     if (when < now() + 3600000) fail('Book at least an hour ahead.');
+    if (await c.db.first(CONSULT_CLASH, p.id, when, '')) fail('That time is already booked. Please pick another.', 409);
     const cons = await c.db.insert('consultations', { ts: now(), practitioner_id: p.id, user_id: u.id, scheduled_at: when, concern: clean(c.body.concern, 600), status: 'pending_payment', amount: p.rate, platform_fee: 0, room: 'tvc-' + randHex(12), paid: 0 });
     return checkout(c, { ref_type: 'consult', ref_id: cons.id, amount: p.rate, description: 'Wellness consultation with ' + p.name, back: '/wellness.html' });
   },
@@ -343,10 +367,11 @@ export const ROUTES = {
   },
   async 'POST wellness/apply'(c) {
     const u = need(c); const b = c.body; const lic = clean(b.prc_license, 20);
+    const rate = b.rate === undefined || b.rate === '' ? 1500 : Number(b.rate); if (!(rate >= 100 && rate <= 50000)) fail('Set a rate from ₱100 to ₱50,000.');
     if (!/^\d{5,7}$/.test(lic)) fail('Enter your PRC license number (digits only).');
     if (await c.db.first('SELECT 1 FROM practitioners WHERE user_id = ?', u.id)) fail('You already applied.', 409);
     await c.db.batch([
-      c.db.insertStmt('practitioners', { id: uid(), user_id: u.id, name: clean(b.name || u.name, 80), prc_license: lic, specialty: clean(b.specialty, 80), rate: Number(b.rate) || 1500, bio: clean(b.bio, 600), verified: 0, availability: clean(b.availability, 200) }),
+      c.db.insertStmt('practitioners', { id: uid(), user_id: u.id, name: clean(b.name || u.name, 80), prc_license: lic, specialty: clean(b.specialty, 80), rate, bio: clean(b.bio, 600), verified: 0, availability: clean(b.availability, 200) }),
       c.db.insertStmt('platform_requests', { id: uid(), ts: now(), type: 'practitioner_apply', user_id: u.id, name: u.name, email: u.email, details: `PRC ${lic} · ${clean(b.specialty, 80)}`, status: 'new' })]);
     return { ok: true };
   },
@@ -434,7 +459,8 @@ export const ROUTES = {
   async 'GET mentor/me'(c) {
     const u = need(c);
     const mt = await c.db.first('SELECT * FROM mentors WHERE user_id = ?', u.id);
-    const e = await c.db.first(`SELECT SUM(CASE WHEN status = 'unpaid' THEN net ELSE 0 END) unpaid, SUM(CASE WHEN status = 'paid_out' THEN net ELSE 0 END) paid
+    const e = await c.db.first(`SELECT SUM(CASE WHEN status = 'unpaid' OR (status = 'paid_out' AND NOT EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent')) THEN net ELSE 0 END) unpaid,
+      SUM(CASE WHEN status = 'paid_out' AND EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent') THEN net ELSE 0 END) paid
       FROM transactions_ledger WHERE payee_id = ? AND type = 'commission'`, u.id);
     const mods = mt ? await c.db.all('SELECT * FROM modules WHERE mentor_id = ?', mt.id) : [];
     return { mentor: mt ? { id: mt.id, hourly_rate: mt.hourly_rate, bio: mt.bio, active: !!mt.active } : null,
@@ -468,9 +494,11 @@ export const ROUTES = {
     return { id: (await c.db.insert('modules', { ...row, mentor_id: mt.id, sales: 0 })).id };
   },
   async 'POST mentor/buy'(c) {
-    needActive(c);
-    const m = await c.db.first(`SELECT m.* FROM modules m JOIN mentors t ON t.id = m.mentor_id JOIN users u ON u.id = t.user_id WHERE m.id = ? AND m.active = 1 AND u.status = 'active' AND ((u.pro_until > ? AND u.va_rank >= ?) OR u.role IN ('founder','gm','ea','admin_it','moderator'))`,
+    const u = needVerified(c);
+    const m = await c.db.first(`SELECT m.*, t.user_id AS mentor_user FROM modules m JOIN mentors t ON t.id = m.mentor_id JOIN users u ON u.id = t.user_id WHERE m.id = ? AND m.active = 1 AND u.status = 'active' AND ((u.pro_until > ? AND u.va_rank >= ?) OR u.role IN ('founder','gm','ea','admin_it','moderator'))`,
       c.body.module_id, now(), cfgJson(c, 'rank_privileges', {}).mentor ?? 2) || fail('Module not available.', 404);
+    if (m.mentor_user === u.id) fail('This is your own module.', 409);
+    if (await c.db.first("SELECT 1 FROM transactions_ledger WHERE type = 'payment' AND ref_type = 'module' AND ref_id = ? AND payer_id = ? AND status = 'settled'", m.id, u.id)) fail('You already have this module. Message your mentor if the materials have not arrived.', 409);
     return checkout(c, { ref_type: 'module', ref_id: m.id, amount: m.price, description: 'Training module: ' + m.title, back: '/mentor.html?for=shop' });
   },
   async 'POST mentor/module/pause'(c) { // always allowed for your own modules, even after Tier 2 lapses
@@ -485,7 +513,7 @@ export const ROUTES = {
     needActive(c, SOURCING); const q = c.query;
     const skill = clean(q.skill, 60), text = clean(q.q, 60), minScore = Number(q.min_score) || 0;
     let out = [];
-    if (q.source !== 'ingested') out = out.concat((await c.db.all(`SELECT * FROM users WHERE account_type = 'va' AND status IN ('active','kyc_review')
+    if (q.source !== 'ingested') out = out.concat((await c.db.all(`SELECT * FROM users WHERE account_type = 'va' AND status = 'active' AND va_rank >= 1
       AND (? = '' OR instr(lower(skills), lower(?)) > 0) AND (? = '' OR region = ?) AND (? = '' OR hub = ?) AND sim_score >= ?
       AND (? = '' OR instr(lower(name || ' ' || bio), lower(?)) > 0) LIMIT 300`, skill, skill, q.region || '', q.region || '', q.hub || '', q.hub || '', minScore, text, text))
       .map((u) => ({ ref: 'user:' + u.id, name: u.name, headline: u.bio, skills: u.skills, region: u.region, hub: u.hub, tier: u.tier, sim_score: u.sim_score, verified: u.status === 'active', source: 'member' })));
@@ -562,7 +590,7 @@ export const ROUTES = {
   // ───────── Circle Ops ─────────
   async 'GET admin/pulse'(c) {
     const u = need(c, [...STAFF, ...FINANCE]); const wk = now() - 7 * 864e5;
-    const m = await c.db.first(`SELECT SUM(account_type <> 'host') total, SUM(status='active' AND account_type <> 'host') active, SUM(status='kyc_review') pending_kyc, SUM(created_at > ?) new_7d,
+    const m = await c.db.first(`SELECT SUM(account_type <> 'host') total, SUM(status='active' AND account_type <> 'host') active, (SELECT COUNT(*) FROM kyc WHERE status = 'pending' AND kind <> 'upgrade') pending_kyc, SUM(created_at > ?) new_7d,
       SUM(account_type='va') vas, SUM(account_type='client') clients, SUM(founder_slot IS NOT NULL AND tier='newbie') nb, SUM(founder_slot IS NOT NULL AND tier='seasoned') sn FROM users`, wk);
     const one = async (sql, ...b) => Object.values(await c.db.first(sql, ...b))[0] || 0;
     const lines = await c.db.all("SELECT ref_type || ' ' || currency AS k, SUM(gross) v FROM transactions_ledger WHERE type = 'payment' GROUP BY ref_type, currency");
@@ -584,21 +612,21 @@ export const ROUTES = {
     };
   },
   async 'GET admin/kyc'(c) {
-    need(c, STAFF);
+    need(c, KYC_STAFF);
     const rows = await c.db.all(`SELECT k.*, u.name, u.email, u.mobile, u.mobile_verified, u.tier, u.account_type, u.risk_points, u.va_rank FROM kyc k JOIN users u ON u.id = k.user_id WHERE k.status = 'pending' ORDER BY k.created_at`);
     return { rank_names: cfgJson(c, 'rank_names', {}), queue: rows.map((k) => ({ id: k.id, user_id: k.user_id, name: k.name, email: k.email, mobile: k.mobile, mobile_verified: !!k.mobile_verified, tier: k.tier, account_type: k.account_type,
       kind: k.kind, id_type: k.id_type, has_id: !!k.id_file, proofs: pj(k.proof_files, []).length, experience: pj(k.experience, {}), current_rank: k.va_rank,
       suggested_rank: k.kind === 'upgrade' ? Math.min(3, (k.va_rank || 0) + 1) : k.kind === 'tenured' ? 2 : 1, flags: pj(k.flags, []), risk_points: k.risk_points, created_at: k.created_at })) };
   },
   async 'GET admin/kyc/file'(c) {
-    need(c, STAFF);
+    need(c, KYC_STAFF);
     const k = await c.db.first('SELECT * FROM kyc WHERE id = ?', c.query.id) || fail('Not found', 404);
     await audit(c, 'kyc_view', k.id, c.query.which);
     const which = c.query.which;
     return fileResponse(c, which === 'selfie' ? k.selfie_file : which === 'proof' ? pj(k.proof_files, [])[Number(c.query.n) || 0] : k.id_file);
   },
   async 'POST admin/kyc/review'(c) {
-    const s = need(c, STAFF);
+    const s = need(c, KYC_STAFF);
     const k = await c.db.first("SELECT * FROM kyc WHERE id = ? AND status = 'pending'", c.body.id) || fail('Already reviewed or not found.', 409);
     const u = await c.db.first('SELECT * FROM users WHERE id = ?', k.user_id);
     const approve = !!c.body.approve, note = clean(c.body.note, 300);
@@ -635,7 +663,7 @@ export const ROUTES = {
       await addBadge(c, u.id, 'Verified'); if (slot) await addBadge(c, u.id, 'Founding Member');
       await sendSms(c, u.mobile, 'Welcome to The Virtual Circle! Your verification is approved. Keep the Virtual Circle Glowing ✨');
     } else {
-      await c.db.update('users', u.id, { status: 'pending_kyc' });
+      // (the member stays active: ID verification comes later)
       await sendSms(c, u.mobile, 'The Virtual Circle: we could not verify your ID yet. Please sign in and resubmit.' + (note ? ' Note: ' + note : ''));
     }
     await audit(c, approve ? 'kyc_approve' : 'kyc_reject', u.id, note);
@@ -652,6 +680,8 @@ export const ROUTES = {
     const u = await c.db.first('SELECT * FROM users WHERE id = ?', e.user_id); const act = c.body.action;
     if (!['dismiss', 'reinstate', 'ban', 'confirm_scam'].includes(act)) fail('Unknown action');
     if (u) {
+      if (act === 'ban' && u.role === 'founder') fail('The Founder cannot be banned.', 403);
+      if (act === 'ban' && ['gm', 'admin_it'].includes(u.role) && s.role !== 'founder') fail('Only the Founder can ban an administrator.', 403);
       if (act === 'dismiss') await c.db.update('users', u.id, { risk_points: Math.max(0, u.risk_points - e.points) });
       if (act === 'reinstate') await c.db.update('users', u.id, { status: 'active', muted_until: 0 });
       if (act === 'ban') { await c.db.update('users', u.id, { status: 'banned' }); await c.db.run('DELETE FROM sessions WHERE user_id = ?', u.id); }
@@ -674,13 +704,15 @@ export const ROUTES = {
     return { ok: true };
   },
   async 'GET admin/users'(c) {
-    need(c, STAFF); const q = clean(c.query.q, 60);
+    need(c, KYC_STAFF); const q = clean(c.query.q, 60);
     const rows = await c.db.all(`SELECT * FROM users WHERE account_type <> 'host' AND (? = '' OR instr(lower(name || ' ' || email || ' ' || mobile), lower(?)) > 0) ORDER BY created_at DESC LIMIT 100`, q, q);
     return { users: rows.map(publicUser), roles: ROLES };
   },
   async 'POST admin/users/role'(c) {
     const s = need(c, [...SUPER, 'gm']);
-    const u = await c.db.first("SELECT id FROM users WHERE id = ? AND account_type <> 'host'", c.body.id) || fail('Not found', 404);
+    const u = await c.db.first("SELECT id, role FROM users WHERE id = ? AND account_type <> 'host'", c.body.id) || fail('Not found', 404);
+    if (u.role === 'founder') fail("The Founder's role cannot be changed here.", 403);
+    if (u.role === 'admin_it' && s.role !== 'founder') fail('Only the Founder can change that role.', 403);
     const role = ROLES.includes(c.body.role) ? c.body.role : fail('Unknown role');
     if (['founder', 'admin_it'].includes(role) && s.role !== 'founder') fail('Only the Founder can grant that role.', 403);
     await c.db.update('users', u.id, { role }); await audit(c, 'role_change', u.id, role);
@@ -704,7 +736,7 @@ export const ROUTES = {
       client: clean(b.client, 120), retainer_usd: Number(b.retainer_usd) || 0, status: clean(b.status, 20) || 'forming', start_date: clean(b.start_date, 20), notes: clean(b.notes, 600) };
     if (!row.name) fail('Name the squad.');
     if (row.retainer_usd && (row.retainer_usd < 1500 || row.retainer_usd > 5000)) fail('Retainers run $1,500–$5,000/mo.');
-    for (const id of [row.leader_id, ...row.members.split(',').filter(Boolean)]) if (!(await c.db.first("SELECT 1 FROM users WHERE id = ? AND account_type = 'va' AND status = 'active'", id))) fail('Squad leaders and members must be active, verified VAs: ' + id);
+    for (const id of [row.leader_id, ...row.members.split(',').filter(Boolean)]) if (!(await c.db.first("SELECT 1 FROM users WHERE id = ? AND account_type = 'va' AND status = 'active' AND va_rank >= 1", id))) fail('Squad leaders and members must be active, verified VAs: ' + id);
     let id = b.id;
     if (id) { const r = await c.db.update('squads', id, row); if (!r.meta.changes) fail('Not found', 404); } else id = (await c.db.insert('squads', row)).id;
     await addBadge(c, row.leader_id, 'Pod Leader'); await audit(c, 'squad_save', id, row.name);
@@ -729,6 +761,17 @@ export const ROUTES = {
     need(c, [...FINANCE, 'admin_it']);
     return { ledger: await c.db.all('SELECT * FROM transactions_ledger ORDER BY ts DESC LIMIT 300'),
       payouts: await c.db.all('SELECT p.*, u.name AS payee_name FROM payouts p LEFT JOIN users u ON u.id = p.payee_id ORDER BY p.date DESC, p.rowid DESC LIMIT 200') };
+  },
+  // Money sent by hand (no payout service, or it refused the payout): Finance records the reference.
+  async 'POST admin/payouts/sent'(c) {
+    need(c, FINANCE);
+    const ref = clean(c.body.reference, 80); if (ref.length < 3) fail('Add the transfer reference.');
+    const p = await c.db.first('SELECT * FROM payouts WHERE id = ?', c.body.id) || fail('Not found', 404);
+    const r = await c.db.run("UPDATE payouts SET status = 'sent', provider_ref = ? WHERE id = ? AND status = 'pending_manual'", ref, p.id);
+    if (!r.meta.changes) fail('That payout is not waiting to be sent by hand.', 409);
+    await c.db.insert('notifications', { ts: now(), user_id: p.payee_id, type: 'payout', text: `Your payout of ${p.currency} ${p.net.toFixed(2)} was sent. Reference: ${ref}`, link: '/mentor.html#teaching', read: 0 });
+    await audit(c, 'payout_sent', p.id, ref);
+    return { ok: true };
   },
   async 'POST admin/payouts/run'(c) { need(c, FINANCE); await audit(c, 'payouts_run', '', 'manual'); return runPayouts(c); },
   async 'POST admin/payments/mark_paid'(c) { // bank transfers received outside the gateways

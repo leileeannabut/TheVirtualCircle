@@ -155,7 +155,8 @@ export const MEMBERSHIP_ROUTES = {
       WHERE b.mentor_id = ? AND b.paid = 1 ORDER BY b.scheduled_at DESC LIMIT 100`, u.id);
     const learning = await c.db.all(`SELECT ${sel} FROM gig_bookings b JOIN users m ON m.id = b.mentor_id JOIN users e ON e.id = b.mentee_id
       WHERE b.mentee_id = ? AND b.paid = 1 ORDER BY b.scheduled_at DESC LIMIT 100`, u.id);
-    const earn = await c.db.first(`SELECT SUM(CASE WHEN status = 'unpaid' THEN net ELSE 0 END) unpaid, SUM(CASE WHEN status = 'paid_out' THEN net ELSE 0 END) paid,
+    const earn = await c.db.first(`SELECT SUM(CASE WHEN status = 'unpaid' OR (status = 'paid_out' AND NOT EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent')) THEN net ELSE 0 END) unpaid,
+      SUM(CASE WHEN status = 'paid_out' AND EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent') THEN net ELSE 0 END) paid,
       SUM(CASE WHEN status = 'held' THEN net ELSE 0 END) held FROM transactions_ledger WHERE payee_id = ? AND type = 'commission' AND ref_type IN ('gig', 'module')`, u.id);
     const hrs = cfgNum(c, 'gig_cancel_hours'), rel = cfgNum(c, 'gig_release_days');
     const b = (x) => ({ id: x.id, title: x.gig_title, kind_label: GIG_KINDS[x.gig_kind] || x.gig_kind, when: x.scheduled_at, duration_min: x.duration_min, status: x.status, amount: x.amount, note: x.note,
@@ -270,9 +271,9 @@ export const MEMBERSHIP_ROUTES = {
 // Real VAs who help grow the circle during launch: free Tier 2 for ambassador_days, a badge, a playbook and a referral leaderboard.
 MEMBERSHIP_ROUTES['GET ambassadors/board'] = async (c) => {
   const u = needActive(c);
-  const mine = await c.db.first(`SELECT COUNT(*) total, SUM(status = 'active') active FROM users WHERE referred_by = ? AND referred_by <> ''`, u.referral_code);
+  const mine = await c.db.first(`SELECT COUNT(*) total, SUM(va_rank >= 1) active FROM users WHERE referred_by = ? AND referred_by <> ''`, u.referral_code);
   const app = await c.db.first("SELECT status, ts FROM creator_applications WHERE user_id = ? AND kind = 'ambassador' ORDER BY ts DESC LIMIT 1", u.id);
-  const board = await c.db.all(`SELECT a.id, a.name, a.hub, (SELECT COUNT(*) FROM users r WHERE r.referred_by = a.referral_code AND r.status = 'active') active
+  const board = await c.db.all(`SELECT a.id, a.name, a.hub, (SELECT COUNT(*) FROM users r WHERE r.referred_by = a.referral_code AND r.va_rank >= 1) active
     FROM users a WHERE a.ambassador_until > ? AND a.status = 'active' AND a.account_type = 'va' ORDER BY active DESC, a.name LIMIT 10`, now());
   const count = (await c.db.first("SELECT COUNT(*) n FROM users WHERE ambassador_until > ? AND status = 'active' AND account_type = 'va'", now())).n;
   return { ambassador: (u.ambassador_until || 0) > now(), until: u.ambassador_until || 0, eligible: u.account_type === 'va', application: app || null,

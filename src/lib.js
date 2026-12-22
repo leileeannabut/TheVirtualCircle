@@ -23,6 +23,8 @@ export const uid = () => crypto.randomUUID();
 export const round2 = (n) => Math.round(n * 100) / 100;
 export const pj = (s, d) => { try { return s === null || s === undefined || s === '' ? d : typeof s === 'string' ? JSON.parse(s) : s; } catch { return d; } };
 export const clean = (s, max = 500) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+// Like clean, but keeps the writer's line breaks (posts, comments, job descriptions).
+export const cleanText = (s, max = 500) => String(s ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
 export const isEmail = (s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s);
 
 // ── crypto ──

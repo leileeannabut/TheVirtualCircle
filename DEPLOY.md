@@ -57,6 +57,7 @@ Open **Settings → Variables and Secrets → Add**. Choose type **Secret** for 
 |---|---|---|
 | `PEPPER` | A long random string of 40+ characters. Use a password manager's generator, or random.org/strings. Save a copy somewhere safe and **never change it**. | **Yes** |
 | `SETUP_CODE` | 20+ random characters from a password generator (16 minimum), like `PEPPER` but a **different** value. Save it in your password manager. You type it once at `/setup.html` to become the Founder (Part D). After 20 wrong tries the claim locks until you set a new code. | **Yes**, for admin access |
+| `PORTAL_URL` | Only if the VA Bootcamp (LMS) moves to another address: that address, for "Sign in with The Virtual Circle" | No |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From Part C | Yes, for ID uploads |
 | `SEMAPHORE_KEY` | Your Semaphore SMS API key (semaphore.co) | Optional (see note) |
 | `GEMINI_API_KEY` | Free key from aistudio.google.com → Get API key | Optional (better AI practice clients and Circle Host replies; simple built-in answers are used without it) |

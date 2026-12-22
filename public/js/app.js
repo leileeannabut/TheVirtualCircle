@@ -123,6 +123,7 @@ export async function shell(opts = {}) {
       <button class="btn quiet sm menu-btn" id="menu" aria-expanded="false" aria-controls="navlinks">Menu</button></div></div>`;
   document.body.prepend(top);
   if (u && u.status === 'active' && !u.verified && !/^\/(join|setup)(\.html)?$/.test(location.pathname)) top.insertAdjacentHTML('afterend', `<div class="wrap"><p class="notice" role="status" style="margin:.6rem 0">Want more? <a href="/join.html?verify=1"><strong>Get verified</strong></a> to unlock Talent, mentors and payouts. It takes about two minutes.</p></div>`);
+  if (u && /(?:^|;\s*)vc_portal_wait=1/.test(document.cookie) && !/^\/connect(\.html)?$/.test(location.pathname)) top.insertAdjacentHTML('afterend', '<div class="wrap"><p class="notice" role="status" style="margin:.6rem 0">Your VA Bootcamp login isn\'t connected yet. <a href="/connect.html"><strong>Connect it</strong></a> to sign in with it next time.</p></div>');
   if (data.down && !/^\/setup(\.html)?$/.test(location.pathname)) top.insertAdjacentHTML('afterend', `<div class="wrap"><p class="notice warn" role="alert" style="margin:1rem 0 0">⚠️ ${esc(data.error)} <a href="/setup.html">Open the setup checklist →</a></p></div>`);
   $('#menu').onclick = (e) => { const o = $('#navlinks').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', o); };
   if (u) {

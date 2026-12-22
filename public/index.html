@@ -19,7 +19,7 @@
       <div class="card"><b class="score" id="s">–</b><div class="muted small">of <span id="sc">30</span> Seasoned Slots left</div></div>
       <div class="card hidden" id="cd"><b class="score" id="t">–</b><div class="muted small">until founders close</div></div>
     </div>
-    <p class="faint small">The 50-VA Circle Founders Cohort: 15 Newbies + 35 Seasoned VAs, each one ID-verified.</p>
+    <p class="faint small">The <span id="fc">50</span>-VA Circle Founders Cohort: <span id="fn">20</span> Newbies + <span id="fs">30</span> Seasoned VAs, each one ID-verified.</p>
   </section>
 
   <section>
@@ -64,6 +64,7 @@ await shell();
 const c = await api('config').catch(() => null);
 if (c) {
   n.textContent = c.newbie_remaining; s.textContent = c.seasoned_remaining; nc.textContent = c.newbie_cap; sc.textContent = c.seasoned_cap;
+  fn.textContent = c.newbie_cap; fs.textContent = c.seasoned_cap; fc.textContent = Number(c.newbie_cap) + Number(c.seasoned_cap);
   if (c.countdown_ends_at) {
     const end = new Date(c.countdown_ends_at).getTime(); cd.classList.remove('hidden');
     const tick = () => { const d = end - Date.now(); if (d <= 0) { t.textContent = 'Closed'; return; }

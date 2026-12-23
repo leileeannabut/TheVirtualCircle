@@ -99,6 +99,8 @@ if (new URLSearchParams(location.search).get('mode') === 'login') showLogin();
 $('#to-login').onclick = (e) => { e.preventDefault(); showLogin(); };
 let type = 'va';
 $$('#type .tab').forEach((b) => b.onclick = () => { type = b.dataset.v; $$('#type .tab').forEach((x) => x.classList.toggle('on', x === b)); $('#va-only').classList.toggle('hidden', type !== 'va'); });
+// an employer's link (/join.html?as=client) opens on the employer side
+if (new URLSearchParams(location.search).get('as') === 'client') $('#type .tab[data-v=client]').click();
 
 function step(u, kyc) {
   ['auth', 'otp', 'kyc', 'review'].forEach((id) => $('#' + id).classList.add('hidden'));

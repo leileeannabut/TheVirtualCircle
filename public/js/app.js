@@ -8,6 +8,9 @@ export const LMS_URL = 'https://thevirtualcirclelms.thevirtualcircle.workers.dev
 // BridgeDesk remote job board (a separate site). Change the address here and in index.html.
 export const BRIDGEDESK_URL = 'https://bridge-desk.thevirtualcircle.workers.dev/#jobs';
 
+// Lattivo Business Solutions, systems for small business owners (a separate site). ?from=circle tells Lattivo where the visitor came from. Change the address here, in index.html and in studio.html.
+export const LATTIVO_URL = 'https://lattivo.thevirtualcircle.workers.dev/?from=circle';
+
 export async function api(path, { method, body, form } = {}) {
   const opt = { method: method || (body || form ? 'POST' : 'GET'), credentials: 'same-origin', headers: {} };
   if (form) opt.body = form;
@@ -79,6 +82,7 @@ const NAV = [
   { href: '/talent.html', label: '⭐ Talent', name: 'Talent', auth: true },
   { href: '/squads.html', label: '🧭 Squads', name: 'Squads' },
   { href: '/studio.html', label: '🛠️ Studio', name: 'Studio' },
+  { href: LATTIVO_URL, label: '🧩 Lattivo', name: 'Lattivo (opens our business systems site)', external: true, hl: true },
   { href: '/scambuster.html', label: '🔎 Scam-Buster', name: 'Scam-Buster' },
   { href: '/wellness.html', label: '🌙 Wellness', name: 'Wellness' },
   { href: '/pro.html', label: '✨ Membership', name: 'Membership' },
@@ -138,7 +142,7 @@ export async function shell(opts = {}) {
   }
   const f = document.createElement('footer'); f.className = 'site';
   f.innerHTML = `<div class="wrap"><span>Keep the Virtual Circle Glowing ✨ · The Virtual Circle™</span>
-    <span><a href="/pro.html">Keep the Circle Glowing ✨</a> · <a href="/privacy.html">Privacy (RA 10173)</a> · <a href="/privacy.html#terms">Terms</a> · <a href="/wellness.html#crisis">Crisis lines</a> · <a href="/studio.html">Circle Studio</a></span></div>`;
+    <span><a href="/pro.html">Keep the Circle Glowing ✨</a> · <a href="/privacy.html">Privacy (RA 10173)</a> · <a href="/privacy.html#terms">Terms</a> · <a href="/wellness.html#crisis">Crisis lines</a> · <a href="/studio.html">Circle Studio</a> · <a href="${LATTIVO_URL}" target="_blank" rel="noopener">Lattivo business systems</a></span></div>`;
   document.body.append(f);
   if (u && u.status !== 'active' && opts.needActive && !STAFF.includes(u.role)) {
     const main = $('main');

@@ -8,6 +8,9 @@ export const LMS_URL = 'https://thevirtualcirclelms.thevirtualcircle.workers.dev
 // BridgeDesk remote job board (a separate site). Change the address here and in index.html.
 export const BRIDGEDESK_URL = 'https://bridge-desk.thevirtualcircle.workers.dev/#jobs';
 
+// Growth OS, the VA's own storefront (a separate site, free to start). Change the address here and in index.html.
+export const GROWTH_OS_URL = 'https://thevirtualcircle-freelancegrowthos.thevirtualcircle.workers.dev/';
+
 export async function api(path, { method, body, form } = {}) {
   const opt = { method: method || (body || form ? 'POST' : 'GET'), credentials: 'same-origin', headers: {} };
   if (form) opt.body = form;
@@ -76,6 +79,7 @@ const NAV = [
   { href: '/mentor.html', label: '🧑‍🏫 Mentors', name: 'Mentors', auth: true },
   { href: '/jobs.html', label: '💼 Jobs', name: 'Jobs', auth: true },
   { href: BRIDGEDESK_URL, label: '🌉 BridgeDesk', name: 'BridgeDesk (opens the job board)', external: true, hl: true },
+  { href: GROWTH_OS_URL, label: '🚀 Growth OS', name: 'Growth OS (your own storefront, free to start)', external: true, hl: true },
   { href: '/talent.html', label: '⭐ Talent', name: 'Talent', auth: true },
   { href: '/squads.html', label: '🧭 Squads', name: 'Squads' },
   { href: '/studio.html', label: '🛠️ Studio', name: 'Studio' },

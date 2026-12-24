@@ -1,19 +1,19 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0f1b4d"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
 <title>Join the Circle — The Virtual Circle</title></head><body>
 <main class="wrap page" style="max-width:620px">
-  <div class="center" style="margin-bottom:2rem"><div class="eyebrow">Circle Founders Cohort is open</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Step into the circle</h1>
-    <p class="muted" id="intro">Four short steps keep every member real: account, mobile code, ID + selfie, and a quick human review.</p></div>
+  <div class="center" style="margin-bottom:2rem"><div class="eyebrow">Circle Founders Cohort is open</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Join The Virtual Circle</h1>
+    <p class="muted" id="intro">It's free, and you're in right away. You can verify your ID later to unlock Talent, mentors and payouts.</p></div>
 
   <div class="card" id="auth">
     <form id="reg">
       <label>I am joining as</label>
       <div class="tabs" id="type"><button type="button" class="tab on" data-v="va">A virtual assistant</button><button type="button" class="tab" data-v="client">A client / recruiter</button></div>
       <div class="field-row"><div><label for="r-name">Full name</label><input id="r-name" name="name" required autocomplete="name"></div>
-        <div><label for="r-mobile">PH mobile</label><input id="r-mobile" name="mobile" required inputmode="tel" placeholder="09XXXXXXXXX" autocomplete="tel"></div></div>
+        <div><label for="r-mobile">Mobile number, with country code</label><input id="r-mobile" name="mobile" required inputmode="tel" placeholder="+1 555 010 0000" autocomplete="tel"></div></div>
       <label for="r-email">Email</label><input id="r-email" name="email" type="email" required autocomplete="email">
       <label for="r-pw">Password <span class="faint">(10+ characters)</span></label><input id="r-pw" name="password" type="password" minlength="10" required autocomplete="new-password">
       <div id="va-only">
@@ -23,11 +23,11 @@
           <label class="inline card soft" style="margin:0;padding:1rem"><input type="radio" name="tier" value="seasoned"><span><b>Tenured</b><br><span class="muted small">1+ years · ID + proof of work</span></span></label>
         </div>
       </div>
-      <div class="field-row"><div><label for="r-region">Region</label><select id="r-region" name="region"><option>Luzon</option><option>Visayas</option><option>Mindanao</option></select></div>
-        <div><label for="r-hub">Home hub</label><select id="r-hub" name="hub"></select></div></div>
+      <div class="field-row"><div><label for="r-region">Where in the world are you?</label><select id="r-region" name="region"></select></div>
+        <select id="r-hub" name="hub" hidden></select></div>
       <label for="r-ref">Referral code <span class="faint">(optional)</span></label><input id="r-ref" name="ref" maxlength="12" autocomplete="off">
       <label class="inline"><input type="checkbox" name="adult" required><span class="small">I am 18 years old or older.</span></label>
-      <label class="inline"><input type="checkbox" name="consent" required><span class="small">I agree to the <a href="/privacy.html" target="_blank">Privacy Notice</a> and consent to identity verification under the Data Privacy Act of 2012 (RA 10173).</span></label>
+      <label class="inline"><input type="checkbox" name="consent" required><span class="small">I agree to the <a href="/privacy.html" target="_blank">Privacy Notice</a> and consent to identity verification.</span></label>
       <button class="btn block">Create my account</button><div class="msg" id="rm"></div>
       <p class="center small" style="margin-top:1rem">Already a member? <a href="#" id="to-login">Sign in</a></p>
     </form>
@@ -53,7 +53,7 @@
     <p class="muted">Everyone proves who they are. <b>Aspiring VAs</b>: Government ID + selfie. <b>Tenured VAs</b>: the same, plus proof of work experience, so we can rank you and unlock the right privileges. Files go to a private vault only our verification team can open, and we store a one-way hash of your ID number, never the number itself.</p>
     <div class="notice warn hidden" id="kyc-note"></div>
     <form id="kycf">
-      <div class="field-row"><div><label for="k-type">ID type</label><select id="k-type" name="id_type"><option>PhilSys National ID</option><option>Passport</option><option>Driver's License</option><option>UMID</option><option>SSS ID</option><option>PRC ID</option><option>Postal ID</option></select></div>
+      <div class="field-row"><div><label for="k-type">ID type</label><select id="k-type" name="id_type"><option>National ID</option><option>Passport</option><option>Driver's License</option><option>Residence Permit</option><option>Professional License</option><option>Other Government ID</option></select></div>
         <div><label for="k-no">ID number</label><input id="k-no" name="id_number" required autocomplete="off"></div></div>
       <label for="k-id">Photo of your ID <span class="faint">(JPG/PNG, under 5 MB)</span></label><input id="k-id" name="id_file" type="file" accept="image/jpeg,image/png,image/webp" required>
       <label for="k-selfie">Selfie holding your ID</label><input id="k-selfie" name="selfie_file" type="file" accept="image/jpeg,image/png,image/webp" capture="user" required>
@@ -80,20 +80,20 @@ import { api, $, $$, say, fingerprint, shell, busy } from '/js/app.js';
 const data = await shell();
 const cfg = await api('config').catch(() => ({ hubs: [], sms: true }));
 if (cfg.sms === false) { // no SMS provider yet: the mobile-code step is skipped
-  $('#intro').textContent = 'Three short steps keep every member real: account, ID + selfie, and a quick human review.';
   $('#kyc-step').textContent = 'Step 2 of 3'; $('#review-step').textContent = 'Step 3 of 3';
 }
 const want = new URLSearchParams(location.search).get('next') || '';
 const next = /^\/(?![\/\\])[\w\-./?=&#%]*$/.test(want) ? want : '/feed.html'; // same-site paths only
 const ref = new URLSearchParams(location.search).get('ref'); if (ref) $('#r-ref').value = ref;
 
+$('#r-region').innerHTML = cfg.hubs.filter((h) => h.kind === 'hub').map((h) => `<option>${h.region}</option>`).join('');
 const fillHubs = () => { const r = $('#r-region').value;
   $('#r-hub').innerHTML = cfg.hubs.filter((h) => h.region === r && h.kind === 'hub').map((h) => `<option value="${h.id}">${h.name}</option>`).join(''); };
 $('#r-region').onchange = fillHubs; fillHubs();
 // ?mode=login shows only the sign-in form
 function showLogin() {
   $('#reg').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#intro').classList.add('hidden');
-  $('h1').textContent = 'Member sign in'; $('.eyebrow').classList.add('hidden'); document.title = 'Member sign in — The Virtual Circle';
+  $('h1').textContent = 'Welcome Back'; $('.eyebrow').classList.add('hidden'); document.title = 'Member sign in — The Virtual Circle';
 }
 if (new URLSearchParams(location.search).get('mode') === 'login') showLogin();
 $('#to-login').onclick = (e) => { e.preventDefault(); showLogin(); };

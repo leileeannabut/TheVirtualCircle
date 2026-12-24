@@ -1,7 +1,7 @@
 # The Virtual Circle
 **Keep the Virtual Circle Glowing ✨**
 
-The social home built only for virtual assistants (launching first in the Philippines, built in English for a worldwide circle): a verified, scam-proof "Facebook for VAs", with learning, jobs, wellbeing, comedy and earning built in. Every feature carries the **Circle** name.
+The social home built only for virtual assistants (in English, for a worldwide circle): a verified, scam-proof "Facebook for VAs", with learning, jobs, wellbeing, comedy and earning built in. Every feature carries the **Circle** name.
 
 | Guide | What's in it |
 |---|---|
@@ -17,7 +17,7 @@ The social home built only for virtual assistants (launching first in the Philip
 | Feature | Page | What it does |
 |---|---|---|
 | **Circle Feed** | `feed.html` | Posts (💬 post · 🏆 win · ❓ question · 💭 struggle · 💡 tip), 5 reactions, comments, #hashtags, hub tags, paid boosts |
-| **Circle Hubs** | `hubs.html` | #luzon-vas, #visayas-vas, #mindanao-vas, #baguio-vas, #manila-vas, #cebu-vas, #davao-vas, Night Shift Lounge, anonymous Vent Room |
+| **Circle Hubs** | `hubs.html` | Asia Pacific, South Asia, Middle East, Africa, Europe, North America, Latin America, Night Shift Lounge, anonymous Vent Room |
 | **Circle Chat** | `messages.html` | Private messages between connections, Circle BFF matches, clients and job applicants |
 | **Circle Connections** & **Circle Profile** | `connections.html`, `profile.html` | Connect / accept, suggestions by hub and tier; profiles with rank, badges, certificates and posts |
 | **Circle BFF** | `bff.html` | Opt-in "going through / been through" topics; automatic matching with a VA who's been there (also offered from 💭 Struggle posts) |
@@ -55,7 +55,7 @@ The social home built only for virtual assistants (launching first in the Philip
 | **Circle Ops** | `admin.html` | Mon pulse · Wed escalations · Fri strategy · KYC · Finance · Sourcing feeds · People · Creators · Settings |
 | Privacy | `privacy.html` | RA 10173 notice (draft), data requests, full data export |
 
-In the top bar, features show their short name (Feed, Hubs, Chat, Academy, BFF, Jobs, Laughs, Talent) next to The Virtual Circle logo. Full Circle names are used in page titles, headings and the **More** menu.
+Every feature is in the side menu (a drawer on phones, with a quick bar at the bottom). The menu and footer live in `public/js/app.js`; the layout is in `public/css/circle.css`.
 
 ## How it's built
 ```

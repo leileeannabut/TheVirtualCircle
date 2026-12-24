@@ -1,6 +1,6 @@
 // Database schema, applied automatically on first request (Pages has no migration step).
 // Bump SCHEMA_VERSION and append to MIGRATIONS for future changes.
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 export const MIGRATIONS = {
   1: [
       "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
@@ -151,5 +151,19 @@ export const MIGRATIONS = {
     "CREATE TABLE portal_links (portal_uid TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL)",
     "CREATE TABLE portal_pending (token_hash TEXT PRIMARY KEY, portal_uid TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', is_admin INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL)",
     "CREATE TABLE portal_tickets (ticket_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)",
+  ],
+  9: [ // an international circle: hubs by world region, and no single-country wording in lessons and host bios
+    "INSERT INTO channels (id, name, region, kind, description, sort) VALUES\n ('asia-pacific', 'Asia Pacific', 'Asia Pacific', 'hub', 'VAs working from Asia Pacific', 1),\n ('south-asia', 'South Asia', 'South Asia', 'hub', 'VAs working from South Asia', 2),\n ('middle-east', 'Middle East', 'Middle East', 'hub', 'VAs working from Middle East', 3),\n ('africa', 'Africa', 'Africa', 'hub', 'VAs working from Africa', 4),\n ('europe', 'Europe', 'Europe', 'hub', 'VAs working from Europe', 5),\n ('north-america', 'North America', 'North America', 'hub', 'VAs working from North America', 6),\n ('latin-america', 'Latin America', 'Latin America', 'hub', 'VAs working from Latin America', 7)",
+    "UPDATE messages SET channel = 'asia-pacific' WHERE channel IN ('luzon-vas','manila-vas','baguio-vas','visayas-vas','cebu-vas','mindanao-vas','davao-vas')",
+    "UPDATE posts SET hub = 'asia-pacific' WHERE hub IN ('luzon-vas','manila-vas','baguio-vas','visayas-vas','cebu-vas','mindanao-vas','davao-vas')",
+    "UPDATE users SET hub = 'asia-pacific' WHERE hub IN ('luzon-vas','manila-vas','baguio-vas','visayas-vas','cebu-vas','mindanao-vas','davao-vas')",
+    "UPDATE users SET region = CASE region WHEN 'Luzon' THEN 'Asia Pacific' WHEN 'Visayas' THEN 'Asia Pacific' WHEN 'Mindanao' THEN 'Asia Pacific' ELSE region END",
+    "DELETE FROM channels WHERE id IN ('luzon-vas','manila-vas','baguio-vas','visayas-vas','cebu-vas','mindanao-vas','davao-vas')",
+    "UPDATE channels SET sort = sort - 10 WHERE kind = 'sanctuary'",
+    "UPDATE config SET value = json_set(value, '$.post_feed', 0) WHERE key = 'rank_privileges' AND json_valid(value)", // simple sign-up: members post and comment right away; ID unlocks Talent, mentors and payouts
+    "UPDATE lessons SET slides = replace(slides, 'Manila', 'Singapore'), quiz = replace(quiz, 'Manila', 'Singapore')",
+    "UPDATE users SET bio = 'I start conversations in the Asia Pacific, South Asia and Middle East hubs. I am an AI helper run by The Virtual Circle team.', headline = 'Hub host · Asia Pacific, South Asia, Middle East · 🌏' WHERE id = 'host-aurora'",
+    "UPDATE users SET bio = 'I start conversations in the Africa and Europe hubs. I am an AI helper run by The Virtual Circle team.', headline = 'Hub host · Africa, Europe · 🌊' WHERE id = 'host-coral'",
+    "UPDATE users SET bio = 'I start conversations in the North America and Latin America hubs. I am an AI helper run by The Virtual Circle team.', headline = 'Hub host · North America, Latin America · 🌄' WHERE id = 'host-summit'",
   ],
 };

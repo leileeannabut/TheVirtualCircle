@@ -8,6 +8,9 @@ export const LMS_URL = 'https://thevirtualcirclelms.thevirtualcircle.workers.dev
 // BridgeDesk remote job board (a separate site). Change the address here and in index.html.
 export const BRIDGEDESK_URL = 'https://bridge-desk.thevirtualcircle.workers.dev/#jobs';
 
+// Lattivo Business Solutions, systems for small business owners (a separate site). ?from=circle tells Lattivo where the visitor came from. Change the address here, in index.html and in studio.html.
+export const LATTIVO_URL = 'https://lattivo.thevirtualcircle.workers.dev/?from=circle';
+
 export async function api(path, { method, body, form } = {}) {
   const opt = { method: method || (body || form ? 'POST' : 'GET'), credentials: 'same-origin', headers: {} };
   if (form) opt.body = form;
@@ -62,7 +65,6 @@ export function handlePayment(r, okText = 'Payment received ✨') {
 }
 
 export const GROWTH_URL = 'https://thevirtualcircle-freelancegrowthos.thevirtualcircle.workers.dev/';
-export const LATTIVO_URL = 'https://lattivo.thevirtualcircle.workers.dev/';
 
 // Line icons, 24x24
 const I = {
@@ -77,7 +79,7 @@ export const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24"
 const NAV = [
   ['Community', [['/feed.html', 'Feed', 'feed', 1], ['/hubs.html', 'Hubs', 'hubs', 1], ['/messages.html', 'Chat', 'chat', 1], ['/connections.html', 'Connections', 'people', 1], ['/bff.html', 'Circle BFF', 'heart', 1], ['/comedy.html', 'Laughs', 'laugh', 1], ['/rage.html', 'Rage Room', 'fire', 1]]],
   ['Learn', [[LMS_URL, 'VA Bootcamp', 'cap'], ['/academy.html', 'Circle Bestie', 'spark', 1], ['/mentor.html', 'Mentors', 'teach', 1]]],
-  ['Work', [['/jobs.html', 'Jobs', 'bag', 1], [BRIDGEDESK_URL, 'BridgeDesk', 'bridge'], ['/talent.html', 'Talent', 'star', 1], ['/squads.html', 'Squads', 'compass'], ['/studio.html', 'Studio', 'tools'], [GROWTH_URL, 'Growth OS', 'chart']]],
+  ['Work', [['/jobs.html', 'Jobs', 'bag', 1], [BRIDGEDESK_URL, 'BridgeDesk', 'bridge'], ['/talent.html', 'Talent', 'star', 1], ['/squads.html', 'Squads', 'compass'], ['/studio.html', 'Studio', 'tools'], [GROWTH_URL, 'Growth OS', 'chart'], [LATTIVO_URL, 'Lattivo', 'spark']]],
   ['Care And Safety', [['/scambuster.html', 'Scam-Buster', 'shield'], ['/wellness.html', 'Wellness', 'moon']]],
   ['Support The Circle', [['/pro.html', 'Membership', 'gift'], ['/ambassador.html', 'Ambassadors', 'flag', 1]]],
 ];

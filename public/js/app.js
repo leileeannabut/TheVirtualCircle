@@ -138,7 +138,8 @@ export async function shell(opts = {}) {
   }
   const f = document.createElement('footer'); f.className = 'site';
   f.innerHTML = `<div class="wrap"><span>Keep the Virtual Circle Glowing ✨ · The Virtual Circle™</span>
-    <span><a href="/pro.html">Keep the Circle Glowing ✨</a> · <a href="/privacy.html">Privacy (RA 10173)</a> · <a href="/privacy.html#terms">Terms</a> · <a href="/wellness.html#crisis">Crisis lines</a> · <a href="/studio.html">Circle Studio</a></span></div>`;
+    <span><a href="/pro.html">Keep the Circle Glowing ✨</a> · <a href="/privacy.html">Privacy (RA 10173)</a> · <a href="/privacy.html#terms">Terms</a> · <a href="/wellness.html#crisis">Crisis lines</a> · <a href="/studio.html">Circle Studio</a></span>
+    <nav aria-label="Our network" style="flex-basis:100%">Our network: <a href="https://lattivo.thevirtualcircle.workers.dev/" target="_blank" rel="noopener">Lattivo</a> (business systems for small companies) · <a href="https://thevirtualcirclelms.thevirtualcircle.workers.dev/" target="_blank" rel="noopener">VA Bootcamp</a> (training) · <a href="https://thevirtualcircle-freelancegrowthos.thevirtualcircle.workers.dev/" target="_blank" rel="noopener">Growth OS</a> (find and keep clients) · <a href="https://bridge-desk.thevirtualcircle.workers.dev/" target="_blank" rel="noopener">BridgeDesk</a> (remote jobs and hiring)</nav></div>`;
   document.body.append(f);
   if (u && u.status !== 'active' && opts.needActive && !STAFF.includes(u.role)) {
     const main = $('main');

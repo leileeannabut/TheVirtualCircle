@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 
 const HOSTS = ['luna', 'glow', 'sage', 'shield', 'punchline', 'aurora', 'coral', 'summit'];
-const HUBS = ['luzon-vas', 'manila-vas', 'baguio-vas', 'visayas-vas', 'cebu-vas', 'mindanao-vas', 'davao-vas', 'night-shift-lounge'];
+const HUBS = ['asia-pacific', 'south-asia', 'middle-east', 'africa', 'europe', 'north-america', 'latin-america', 'night-shift-lounge'];
 const LIMITS = { feed: 1000, hub: 500, laughs_prompt: 200 };
 // Words that suggest the AI is claiming a human life, a non-English phrase, or a real brand in a joke: printed for a human to check
 const HUMAN = /\b(when I was|my (client|clients|boss|kids?|husband|wife|mom|family|shift|laptop)|I used to|I remember|I couldn't sleep|I had (coffee|a client)|as a VA myself|back when I)\b/i;

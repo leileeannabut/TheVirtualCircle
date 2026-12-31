@@ -1,12 +1,12 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0f1b4d"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
 <title>Circle Wellness — The Virtual Circle</title></head><body>
 <main class="wrap page">
   <div class="page-head"><div><div class="eyebrow">Circle Wellness (telehealth)</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Rest is part of the work</h1>
-    <p class="muted">Private video consultations with PRC-licensed psychiatrists and mental health practitioners who understand graveyard-shift burnout, nocturnal sleep problems and isolation.</p></div></div>
+    <p class="muted">Private video consultations with licensed psychiatrists and mental health practitioners who understand graveyard-shift burnout, nocturnal sleep problems and isolation.</p></div></div>
 
   <div class="notice bad" id="crisis" style="margin-bottom:2rem"><b>In crisis right now?</b> Please reach out immediately — you don't have to wait for a booking.<ul id="crisis-list" style="margin:.5rem 0 0"></ul></div>
 
@@ -23,9 +23,9 @@
       <div><h2 style="font-size:1.6rem">Practitioners</h2><div class="grid g2" id="pracs" style="margin-top:1rem"></div></div>
       <div class="stack">
         <div class="card"><h3>My sessions</h3><ul class="list" id="mine"></ul></div>
-        <div class="card soft"><h3>Are you a PRC-licensed practitioner?</h3><p class="muted small">Join the Circle Wellness. We verify your license before you appear here. Platform fee: <span id="fee">15</span>% per session.</p>
+        <div class="card soft"><h3>Are you a licensed practitioner?</h3><p class="muted small">Join the Circle Wellness. We verify your license before you appear here. Platform fee: <span id="fee">15</span>% per session.</p>
           <details><summary class="btn ghost sm">Apply</summary>
-          <form id="apply"><label for="a-lic">PRC license no.</label><input id="a-lic" name="prc_license" inputmode="numeric" required>
+          <form id="apply"><label for="a-lic">License number</label><input id="a-lic" name="prc_license" required>
             <label for="a-spec">Specialty</label><input id="a-spec" name="specialty" placeholder="Psychiatrist, Psychologist, Guidance counselor…" required>
             <div class="field-row"><div><label for="a-rate">Rate per session (₱)</label><input id="a-rate" name="rate" type="number" min="300" value="1500"></div>
               <div><label for="a-av">Availability</label><input id="a-av" name="availability" placeholder="Mon–Fri 10pm–4am"></div></div>
@@ -49,7 +49,7 @@ else {
   const { practitioners } = await api('wellness/practitioners');
   const min = new Date(Date.now() + 2 * 36e5); min.setMinutes(0, 0, 0);
   const minStr = new Date(min - min.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
-  $('#pracs').innerHTML = practitioners.map((p) => `<form class="card" data-p="${p.id}"><span class="chip ok">PRC ${esc(p.prc_license)}</span>
+  $('#pracs').innerHTML = practitioners.map((p) => `<form class="card" data-p="${p.id}"><span class="chip ok">License ${esc(p.prc_license)}</span>
     <h3 style="margin-top:.8rem">${esc(p.name)}</h3><p class="muted small">${esc(p.specialty)} · ${esc(p.availability || 'By appointment')}</p><p class="small">${esc(p.bio || '')}</p>
     <p class="price">${peso(p.rate)}<span class="muted small"> / session</span></p>
     <label>Date &amp; time</label><input type="datetime-local" name="scheduled_at" min="${minStr}" value="${minStr}" required>
@@ -62,7 +62,7 @@ else {
     $('#mine').innerHTML = consultations.map((c) => `<li><div><b>${esc(c.with)}</b><div class="muted small">${when(c.when)}</div>${c.concern ? `<div class="faint small">${esc(c.concern)}</div>` : ''}</div>
       <a class="btn sm" href="${esc(c.room)}" target="_blank" rel="noopener">Join call</a></li>`).join('') || '<li class="muted">No sessions yet.</li>'; }
   loadMine();
-  $('#apply').onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { try { await api('wellness/apply', { body: Object.fromEntries(new FormData(e.target)) }); say($('#am'), 'Thank you! We will verify your PRC license and reach out.', 'ok'); } catch (err) { say($('#am'), err.message); } }); };
+  $('#apply').onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { try { await api('wellness/apply', { body: Object.fromEntries(new FormData(e.target)) }); say($('#am'), 'Thank you! We will verify your license and reach out.', 'ok'); } catch (err) { say($('#am'), err.message); } }); };
 }
 </script>
 </body></html>

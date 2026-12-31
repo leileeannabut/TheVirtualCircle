@@ -1,12 +1,13 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0f1b4d"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
 <title>Circle Hubs — The Virtual Circle</title></head><body>
 <main class="wrap page" style="padding-bottom:1.5rem">
+  <div class="hi"><div><h1>Circle Hubs</h1><p>Live rooms for VAs in your part of the world, and for everyone on the night shift.</p></div></div>
   <div class="chat">
-    <aside class="card soft" style="padding:.6rem" id="side" aria-label="Channels"></aside>
+    <aside class="card soft" style="padding:.6rem" id="chans" aria-label="Channels"></aside>
     <section class="card thread" style="margin:0">
       <header><b id="ch-name">#</b><p class="muted small" id="ch-desc"></p></header>
       <div class="msgs" id="msgs" aria-live="polite"></div>
@@ -19,20 +20,19 @@
 import { api, $, esc, shell, toast, ago, hostChip, safeDecode } from '/js/app.js';
 const { user: me } = await shell({ auth: true, needActive: true });
 const cfg = await api('config'); const { dms } = await api('hubs/dms');
-const groups = { Luzon: [], Visayas: [], Mindanao: [], All: [] };
-cfg.hubs.forEach((h) => (groups[h.region] || groups.All).push(h));
+const groups = { 'Around The World': cfg.hubs.filter((h) => h.kind === 'hub'), 'For Everyone': cfg.hubs.filter((h) => h.kind !== 'hub') };
 const DESC = Object.fromEntries(cfg.hubs.map((h) => [h.id, h]));
-$('#side').innerHTML = ['All', 'Luzon', 'Visayas', 'Mindanao'].map((g) => `<h4>${g === 'All' ? 'Sanctuary' : g}</h4>` +
+$('#chans').innerHTML = ['For Everyone', 'Around The World'].map((g) => `<h4>${g}</h4>` +
   groups[g].map((h) => `<a href="#${h.id}" data-ch="${h.id}">${esc(h.name)}</a>`).join('')).join('') +
   (dms.length ? '<h4>Client chats</h4>' + dms.map((d) => `<a href="#${encodeURIComponent(d.channel)}" data-ch="${esc(d.channel)}">💬 ${esc(d.name)}</a>`).join('') : '');
 
 let ch = '', last = 0, timer;
 async function open(id) {
   ch = id; last = 0; $('#msgs').innerHTML = '';
-  document.querySelectorAll('#side a').forEach((a) => a.classList.toggle('on', a.dataset.ch === id));
+  document.querySelectorAll('#chans a').forEach((a) => a.classList.toggle('on', a.dataset.ch === id));
   const d = DESC[id]; const dm = dms.find((x) => x.channel === id);
   $('#ch-name').textContent = d ? d.name : dm ? 'Chat with ' + dm.name : id;
-  $('#ch-desc').textContent = id === 'vent-room' ? 'Posts here are anonymous. Kind replies only. 💛' : id.startsWith('dm:') ? 'Private, on-platform conversation.' : (d && d.region !== 'All' ? d.region + ' hub' : 'For everyone in the circle');
+  $('#ch-desc').textContent = id === 'vent-room' ? 'Posts here are anonymous. Kind replies only. 💛' : id.startsWith('dm:') ? 'Private, on-platform conversation.' : (d && d.region !== 'All' ? 'Meet VAs working from ' + d.region : 'For everyone in the circle');
   clearInterval(timer); await poll(); timer = setInterval(poll, 5000);
 }
 async function poll() {

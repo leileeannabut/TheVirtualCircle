@@ -1,24 +1,24 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0f1b4d"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
 <title>Circle Profile — The Virtual Circle</title></head><body>
 <main class="wrap page">
-  <section class="card glow" id="head" style="margin-bottom:2rem"></section>
-  <div class="split">
-    <div class="stack"><h2 style="font-size:1.5rem">Posts</h2><div id="posts" class="stack"></div></div>
-    <aside class="stack"><div class="card" id="about"></div><div class="card" id="certs"></div></aside>
-  </div>
+  <section class="card pcard"><div id="cover" class="cover"></div><div class="pin"><div id="head"></div>
+    <div class="ptabs" role="tablist"><button role="tab" class="on" data-tab="posts">Posts</button><button role="tab" data-tab="about">About</button><button role="tab" data-tab="certs">Certificates</button></div></div></section>
+  <div class="cols"><div style="max-width:none;min-width:0">
+    <div data-panel="posts" id="posts" class="stack"></div><div data-panel="about" class="card hidden" id="about"></div><div data-panel="certs" class="card hidden" id="certs"></div></div>
+    <aside class="stack"><div class="card"><div class="facts" id="facts"></div></div><div class="card"><h3>Badges</h3><div class="chips" id="badges"></div></div></aside></div>
 </main>
 <script type="module">
-import { api, $, esc, shell, toast, ago, chip, rankChip, avatar } from '/js/app.js';
+import { api, $, esc, shell, toast, ago, chip, rankChip, avatar, tabs } from '/js/app.js';
 const { user: me } = await shell({ auth: true, needActive: true });
 const id = new URLSearchParams(location.search).get('id') || me.id;
 const r = await api('profile?id=' + encodeURIComponent(id)); const p = r.profile;
 document.title = p.name + ' — The Virtual Circle';
 const action = () => {
-  if (r.me) return `<button class="btn ghost sm" id="edit-head">Edit headline</button><a class="btn quiet sm" href="/app.html">Edit profile</a>`;
+  if (r.me) return `<button class="btn ghost sm" id="edit-head">Edit Headline</button><a class="btn quiet sm" href="/app.html">Edit Profile</a>`;
   if (p.host) return '';
   const c = r.connection;
   const btn = !c ? '<button class="btn sm" data-act="connect">🤝 Connect</button>'
@@ -26,19 +26,25 @@ const action = () => {
     : c.outgoing ? '<button class="btn quiet sm" disabled>Request sent</button>' : '<button class="btn sm" data-act="accept">Accept request</button>';
   return btn + (r.can_dm ? `<a class="btn ghost sm" href="/messages.html?to=${p.id}">✉️ Message</a>` : '');
 };
+// A cover drawn from the member's own id, so every profile looks different without an upload
+const seed = [...String(p.id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7), PAL = [['#0f1b4d', '#ffc93a', '#2545d3'], ['#2545d3', '#ffd24d', '#0f1b4d'], ['#5b3fc4', '#ffcf4a', '#2a1c73'], ['#0f766e', '#ffd24d', '#0f1b4d'], ['#b4326b', '#ffcf4a', '#5b1a3a']][seed % 5];
+$('#cover').style.setProperty('--c1', PAL[0]);
+$('#cover').innerHTML = `<svg viewBox="0 0 1200 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${[0, 1, 2, 3, 4].map((k) => `<circle cx="${760 + (seed >> k) % 240}" cy="${120 + (seed >> (k + 3)) % 60}" r="${60 + k * 62}" fill="none" stroke="${k % 2 ? PAL[2] : PAL[1]}" stroke-width="${k % 2 ? 26 : 5}"/>`).join('')}<circle cx="${160 + seed % 300}" cy="60" r="16" fill="${PAL[1]}"/></svg>`;
+const hubName = p.region || (p.hub || '').replace(/-/g, ' ');
 const draw = () => {
-  $('#head').innerHTML = `<div class="row" style="gap:1.25rem;align-items:center">${avatar(p.name, 88, p.supporter)}<div style="flex:1;min-width:220px">
-    <h1 style="font-size:clamp(1.8rem,4vw,2.6rem);margin:0">${esc(p.name)}</h1><p class="muted" style="margin:.2rem 0 .6rem">${esc(p.headline || (p.account_type === 'client' ? 'Client' : 'Virtual Assistant'))}</p>
-    <div class="chips">${rankChip(p.rank_name, p.va_rank)}${p.pro ? chip('✨ Tier 2', 'amber') : ''}${p.supporter ? chip('Glow Keeper ✨', 'amber') : ''}${p.ambassador ? chip('🌟 Founding Ambassador', 'amber') : ''}${p.hub ? chip('#' + p.hub) : ''}${p.years_experience ? chip(p.years_experience + ' yrs experience') : ''}</div></div>
-    <div class="row">${action()}</div></div>
-    <div class="row" style="gap:2rem;margin-top:1.25rem"><span><b class="amber">${r.counts.connections}</b> <span class="muted small">connections</span></span><span><b class="amber">${r.counts.posts}</b> <span class="muted small">posts</span></span>
-    <span><b class="amber">${p.sim_score || '—'}</b> <span class="muted small">practice score</span></span></div>`;
+  $('#head').innerHTML = `<div class="phead">${avatar(p.name, 116, p.supporter)}<div class="acts">${action()}</div></div>
+    <h1>${esc(p.name)}</h1><p style="margin:0;font-size:1.1rem">${esc(p.headline || (p.account_type === 'client' ? 'Client' : 'Virtual Assistant'))}</p>
+    <div class="pmeta">${hubName ? `<span>${esc(hubName)}</span>` : ''}${p.years_experience ? `<span>${p.years_experience} years of experience</span>` : ''}${p.joined && !p.host ? `<span>Member since ${new Date(Number(p.joined)).toLocaleDateString([], { month: 'long', year: 'numeric' })}</span>` : ''}</div>
+    <div class="chips" style="margin-top:14px">${rankChip(p.rank_name, p.va_rank)}${p.pro ? chip('✨ Tier 2', 'amber') : ''}${p.supporter ? chip('Glow Keeper ✨', 'amber') : ''}${p.ambassador ? chip('🌟 Founding Ambassador', 'amber') : ''}</div>`;
+  $('#facts').innerHTML = `<div><b>${r.counts.connections}</b><span>Connections</span></div><div><b>${r.counts.posts}</b><span>Posts</span></div><div><b>${p.sim_score || '–'}</b><span>Practice Score</span></div>`;
 };
 draw();
 if (p.host) $('#head').insertAdjacentHTML('beforeend', '<div class="notice" style="margin-top:1rem">🤖 <b>' + esc(p.name) + ' is a Circle Host: an AI helper run by The Virtual Circle team, not a member.</b> Hosts post conversation starters and reply when nobody else has yet. They can\'t connect, chat privately, or take part in Circle BFF, Jobs or Talent.</div>');
-$('#about').innerHTML = `<h3>About</h3><p class="muted small">${esc(p.bio || 'No bio yet.')}</p><div class="chips">${String(p.skills || '').split(',').filter(Boolean).map((s) => chip(s.trim())).join('')}</div>
-  <hr class="divider"><div class="chips">${p.badges.map((b) => chip('✦ ' + b, 'amber')).join('') || '<span class="faint small">No badges yet</span>'}</div>`;
-$('#certs').innerHTML = `<h3>Certificates</h3>${r.certificates.length ? '<ul class="list">' + r.certificates.map((c) => `<li><span>🎓 ${esc(c.title)}</span><span class="faint small">${ago(c.ts)}</span></li>`).join('') + '</ul>' : '<p class="muted small">None yet.</p>'}`;
+const skills = String(p.skills || '').split(',').map((x) => x.trim()).filter(Boolean), edit = r.me ? ' <a href="/app.html">Add it now</a>' : '';
+$('#about').innerHTML = `<h3>About ${esc(p.name.split(' ')[0])}</h3><p style="white-space:pre-wrap">${p.bio ? esc(p.bio) : '<span class="muted">No introduction yet.' + edit + '</span>'}</p><h3 style="margin-top:24px">Skills</h3><div class="chips">${skills.map((x) => chip(x, 'info')).join('') || '<span class="muted">No skills listed yet.' + edit + '</span>'}</div>${p.rate ? `<h3 style="margin-top:24px">Rate</h3><p>${esc(p.rate)}</p>` : ''}`;
+$('#badges').innerHTML = p.badges.map((b) => chip(b, 'amber')).join('') || '<span class="muted">No badges yet.</span>';
+$('#certs').innerHTML = `<h3>Certificates</h3>${r.certificates.length ? '<ul class="list">' + r.certificates.map((c) => `<li><span>🎓 ${esc(c.title)}</span><span class="faint small">${ago(c.ts)}</span></li>`).join('') + '</ul>' : '<p class="muted">None yet.</p>'}`;
+tabs(document.querySelector('main'));
 $('#head').onclick = async (e) => {
   if (e.target.id === 'edit-head') { const h = prompt('Your headline (e.g. "Night-shift support lead · Shopify · 4 yrs")', p.headline || ''); if (h === null) return;
     await api('profile/headline', { body: { headline: h } }); p.headline = h; return draw(); }
@@ -50,7 +56,7 @@ $('#head').onclick = async (e) => {
   } catch (err) { toast(err.message, 'err'); }
 };
 const { posts } = await api('feed?user=' + encodeURIComponent(p.id));
-$('#posts').innerHTML = posts.map((x) => `<a class="card post" href="/feed.html#${x.id}" style="display:block;color:inherit;text-decoration:none"><span class="faint small">${ago(x.ts)} · ${x.reactions} reactions · ${x.comments} comments</span>
-  <p class="post-body" style="margin-top:.5rem">${esc(x.text)}</p></a>`).join('') || '<div class="empty">No posts yet.</div>';
+$('#posts').innerHTML = posts.map((x) => `<a class="card post" href="/feed.html#${x.id}" style="display:block;color:inherit;text-decoration:none"><span class="faint small">${ago(x.ts)} · ${x.reactions} reaction${x.reactions === 1 ? "" : "s"} · ${x.comments} comment${x.comments === 1 ? "" : "s"}</span>
+  <p class="post-body" style="margin-top:.5rem">${esc(x.text)}</p></a>`).join('') || `<div class="card"><h3>No Posts Yet</h3><p class="muted">${r.me ? 'Your posts will show here.' : 'Check back soon.'}</p>${r.me ? '<a class="btn sm" href="/feed.html#new">Write Your First Post</a>' : ''}</div>`;
 </script>
 </body></html>

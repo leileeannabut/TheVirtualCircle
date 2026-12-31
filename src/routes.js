@@ -114,11 +114,11 @@ export const ROUTES = {
     if (/circle\s*host|\(\s*ai\s*\)|🤖/i.test(name)) fail('Please use your real name. "Circle Host" and "(AI)" are reserved for the labeled AI hosts.');
     let mobile = clean(b.mobile, 20).replace(/[\s-]/g, '');
     if (!isEmail(email)) fail('Enter a valid email.');
-    if (!/^(\+63|0)9\d{9}$/.test(mobile)) fail('Enter a valid PH mobile (09XXXXXXXXX).');
-    if (mobile.startsWith('0')) mobile = '+63' + mobile.slice(1);
+    mobile = mobile.replace(/[().]/g, '').replace(/^00/, '+'); if (/^09\d{9}$/.test(mobile)) mobile = '+63' + mobile.slice(1);
+    if (!/^\+[1-9]\d{7,14}$/.test(mobile)) fail('Enter your mobile number with its country code, for example +1 555 010 0000.');
     if (name.length < 2) fail('Enter your name.');
     if (String(b.password || '').length < 10) fail('Password must be at least 10 characters.');
-    if (!b.consent) fail('Please agree to the Privacy Notice (RA 10173).');
+    if (!b.consent) fail('Please agree to the Privacy Notice.');
     if (!b.adult) fail('The Virtual Circle is for adults (18+).');
     if (!(await turnstileOk(c, b.turnstile))) fail('Verification failed. Try again.');
     const type = b.account_type === 'client' ? 'client' : 'va';
@@ -368,11 +368,11 @@ export const ROUTES = {
   async 'POST wellness/apply'(c) {
     const u = need(c); const b = c.body; const lic = clean(b.prc_license, 20);
     const rate = b.rate === undefined || b.rate === '' ? 1500 : Number(b.rate); if (!(rate >= 100 && rate <= 50000)) fail('Set a rate from ₱100 to ₱50,000.');
-    if (!/^\d{5,7}$/.test(lic)) fail('Enter your PRC license number (digits only).');
+    if (!/^(?=.*\d)[\w\-\/. ]{4,20}$/.test(lic)) fail('Enter your professional license number.');
     if (await c.db.first('SELECT 1 FROM practitioners WHERE user_id = ?', u.id)) fail('You already applied.', 409);
     await c.db.batch([
       c.db.insertStmt('practitioners', { id: uid(), user_id: u.id, name: clean(b.name || u.name, 80), prc_license: lic, specialty: clean(b.specialty, 80), rate, bio: clean(b.bio, 600), verified: 0, availability: clean(b.availability, 200) }),
-      c.db.insertStmt('platform_requests', { id: uid(), ts: now(), type: 'practitioner_apply', user_id: u.id, name: u.name, email: u.email, details: `PRC ${lic} · ${clean(b.specialty, 80)}`, status: 'new' })]);
+      c.db.insertStmt('platform_requests', { id: uid(), ts: now(), type: 'practitioner_apply', user_id: u.id, name: u.name, email: u.email, details: `License ${lic} · ${clean(b.specialty, 80)}`, status: 'new' })]);
     return { ok: true };
   },
 
@@ -725,9 +725,9 @@ export const ROUTES = {
     await c.db.update('practitioners', p.id, { verified: !!c.body.verified });
     if (c.body.verified) {
       await c.db.run("UPDATE users SET role = 'practitioner' WHERE id = ? AND role IN ('va','client')", p.user_id);
-      await addBadge(c, p.user_id, 'PRC-Licensed Practitioner');
+      await addBadge(c, p.user_id, 'Licensed Practitioner');
     }
-    await audit(c, 'practitioner_verify', p.id, `PRC ${p.prc_license} ${!!c.body.verified}`);
+    await audit(c, 'practitioner_verify', p.id, `License ${p.prc_license} ${!!c.body.verified}`);
     return { ok: true };
   },
   async 'POST admin/squads/save'(c) {

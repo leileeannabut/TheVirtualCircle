@@ -1,39 +1,31 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0f1b4d"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
 <title>Circle Feed — The Virtual Circle</title></head><body>
 <main class="wrap page">
-  <div class="split">
+  <div class="cols">
     <div class="stack" style="min-width:0">
+      <div class="hi"><div><h1 id="hello">Your Feed</h1><p id="shift"></p></div></div>
       <form class="card composer-card" id="compose">
-        <div class="row" style="margin-bottom:.8rem;align-items:flex-start"><span id="me-avatar"></span>
-          <textarea id="text" name="text" placeholder="How was your shift? Share a win, ask a question, or let it out…" maxlength="3000" required aria-label="Write a post" style="flex:1"></textarea></div>
-        <div class="row between">
-          <div class="tabs" id="kinds" role="radiogroup" aria-label="Post type">
-            <button type="button" class="tab on" data-k="post">💬 Post</button><button type="button" class="tab" data-k="win">🏆 Win</button>
-            <button type="button" class="tab" data-k="question">❓ Question</button><button type="button" class="tab" data-k="struggle">💭 Struggle</button><button type="button" class="tab" data-k="tip">💡 Tip</button></div>
-          <div class="row"><select id="hub" aria-label="Hub" style="width:auto;min-height:40px"><option value="">Everyone</option></select><button class="btn">Post</button></div>
-        </div>
-        <p class="faint small" style="margin:.6rem 0 0">Use #hashtags to help others find your post. Phone numbers, emails and Telegram/WhatsApp links are hidden automatically.</p>
+        <div class="row" style="align-items:flex-start;flex-wrap:nowrap"><span id="me-avatar"></span>
+          <textarea id="text" name="text" placeholder="How was your shift?" maxlength="3000" required aria-label="Write a post" style="flex:1"></textarea></div>
+        <div class="pick" id="kinds" role="group" aria-label="Post type" style="margin:14px 0"><button type="button" class="on" data-k="post">Post</button><button type="button" data-k="win">🏆 Win</button><button type="button" data-k="question">❓ Question</button><button type="button" data-k="struggle">💭 Struggle</button><button type="button" data-k="tip">💡 Tip</button></div>
+        <div class="row between" style="flex-wrap:nowrap"><label class="row" style="margin:0;flex-wrap:nowrap;min-width:0"><span class="nowrap">Post to</span> <select id="hub" aria-label="Where to post" style="width:auto;min-width:0;flex:1;min-height:44px"><option value="">Everyone</option></select></label><button class="btn">Post</button></div>
+        <p class="faint small" style="margin:12px 0 0">Phone numbers, emails and chat-app links are hidden automatically to keep you safe.</p>
       </form>
       <div class="card glow hidden" id="bff-suggest"></div>
-      <div class="row between"><div class="tabs" id="filters"><button class="tab on" data-f="">All</button><button class="tab" data-f="win">Wins</button><button class="tab" data-f="question">Questions</button>
-        <button class="tab" data-f="struggle">Struggles</button><button class="tab" data-f="tip">Tips</button></div><span class="chip amber hidden" id="tagfilter"></span></div>
+      <div class="row between"><div class="pick" id="filters" role="group" aria-label="Show"><button class="on" data-f="">All</button><button data-f="win">Wins</button><button data-f="question">Questions</button><button data-f="struggle">Struggles</button><button data-f="tip">Tips</button></div><button class="chip amber hidden" id="tagfilter"></button></div>
       <div id="posts" class="stack"></div>
       <button class="btn ghost block hidden" id="older">Load older posts</button>
     </div>
     <aside class="stack">
       <div class="card" id="mecard"></div>
-      <div class="card"><h3>People you may know</h3><div id="suggest"></div><a class="small" href="/connections.html">See all connections →</a></div>
-      <div class="card soft"><div class="eyebrow">🤖 Meet the Circle Hosts</div><p class="muted small" style="margin:0">Luna, Glow, Coach Sage, Shield, Punchline, Aurora, Coral and Summit are <b>AI helpers</b> run by The Virtual Circle team. They post conversation starters and reply when nobody else has yet. Every host post carries a 🤖 label, and the hosts step back as the circle grows. The VAs replying to them are real.</p></div>
-      <div class="card soft"><div class="eyebrow">🌟 Founding Ambassadors</div><h3>Help build the circle</h3><p class="muted small">Real VAs who invite and welcome others get 90 days of Tier 2 free and the Ambassador badge.</p><a class="btn ghost sm" href="/ambassador.html">Learn more</a></div>
-      <div class="card glow"><div class="eyebrow">Keep the Circle Glowing ✨</div><h3>Support the circle</h3><p class="muted small">Any amount from ₱20 supports running The Virtual Circle and makes you a Glow Keeper: a glowing ring, the badge, a spot on the Glow Wall and extra Circle Rage Room throws. (Support for a business, not a tax-deductible donation.)</p><a class="btn sm" href="/pro.html">Glow with us</a></div>
-      <div class="card soft"><div class="eyebrow">Circle BFF</div><h3>You're not the only one</h3><p class="muted small">Tell Circle BFF what you're going through, or what you've overcome. We quietly pair you with VAs who understand.</p><a class="btn ghost sm" href="/bff.html">Open Circle BFF</a></div>
-      <div class="card soft"><div class="eyebrow">Learn</div><h3>Grow your rank</h3><p class="muted small">Finish courses for certificates, and practise in the simulators to raise your score.</p><a class="btn ghost sm" href="/learn.html">Start learning</a></div>
-      <div class="card soft"><div class="eyebrow">Circle Laughs 😂</div><h3>Laugh it out</h3><p class="muted small">Time-tracker memes, Client-vs-Me chats, VA starter packs, comedy columns and the Circle Laughs podcast.</p><a class="btn ghost sm" href="/comedy.html">Open Circle Laughs</a></div>
-      <div class="card soft"><div class="eyebrow">Need to vent?</div><h3>🧯 Circle Rage Room</h3><p class="muted small">Simmer 🫖, Boiling 🔥 or Volcano 🌋? Throw things at a wall, privately. Free daily throws.</p><a class="btn ghost sm" href="/rage.html">Let it out</a></div>
+      <div class="card"><h3>People You May Know</h3><div id="suggest"></div><a class="small" href="/connections.html">See all connections</a></div>
+      <div class="card"><h3>Got A Job Offer?</h3><p class="muted">Paste it into Scam-Buster before you reply.</p><a class="btn ghost sm" href="/scambuster.html">Check An Offer</a></div>
+      <div class="card"><h3>Hard Day?</h3><p class="muted">Get paired with a VA who has been through it, or let it out in private.</p><div class="row"><a class="btn ghost sm" href="/bff.html">Circle BFF</a><a class="btn ghost sm" href="/rage.html">Rage Room</a></div></div>
+      <div class="card"><h3>About The Circle Hosts</h3><p class="muted small" style="margin:0">Hosts marked 🤖 are AI helpers run by our team. They start conversations and reply when nobody else has yet. Everyone else is a real person.</p></div>
     </aside>
   </div>
 </main>
@@ -44,12 +36,16 @@ const cfg = await api('config');
 if (new URLSearchParams(location.search).get('paid')) toast('Boost is live for 7 days ✨', 'ok');
 $('#hub').innerHTML += cfg.hubs.map((h) => `<option value="${h.id}" ${h.id === me.hub ? '' : ''}>${esc(h.name)}</option>`).join('');
 $('#me-avatar').innerHTML = avatar(me.name, 44, me.supporter);
-$('#mecard').innerHTML = `<div class="row">${avatar(me.name, 52, me.supporter)}<div><a href="/profile.html?id=${me.id}" style="color:var(--text);font-weight:600;text-decoration:none">${esc(me.name)}</a>
-  <div class="row" style="gap:.35rem;margin-top:.2rem">${rankChip(me.rank_name || '', me.va_rank)}${me.pro ? chip('✨ Tier 2', 'amber') : ''}${me.supporter ? chip('Glow Keeper', 'amber') : ''}</div></div></div>
-  <p class="muted small" style="margin:.8rem 0 0">${esc(me.headline || 'Add a headline on your profile so people know what you do.')}</p>`;
+const hour = new Date().getHours();
+$('#hello').textContent = `${hour < 5 ? 'Still Up' : hour < 12 ? 'Good Morning' : hour < 18 ? 'Good Afternoon' : 'Good Evening'}, ${me.name.split(' ')[0]}`;
+$('#shift').textContent = 'It is ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' where you are. ' + (hour < 5 || hour > 20 ? 'The night shift is with you.' : 'See what the circle is talking about.');
+const todo = [[me.headline, 'Add a headline', '/profile.html'], [me.skills, 'List your skills', '/app.html'], [me.hub, 'Pick your home hub', '/app.html'], [me.verified, 'Get verified', '/join.html?verify=1']];
+$('#mecard').innerHTML = `<div class="row" style="flex-wrap:nowrap">${avatar(me.name, 56, me.supporter)}<div><a href="/profile.html" style="color:var(--text);font-weight:700;text-decoration:none">${esc(me.name)}</a>
+  <div class="muted small">${esc(me.headline || me.rank_name || 'Virtual assistant')}</div></div></div>` +
+  (todo.every((t) => t[0]) ? '' : `<h3 style="margin:18px 0 0">Finish Your Profile</h3><ul class="todo">${todo.map(([ok, t, h]) => `<li><a href="${h}" class="${ok ? 'done' : ''}"><i>${ok ? '✓' : ''}</i>${t}</a></li>`).join('')}</ul>`);
 let kind = 'post', filter = '', tag = '', next = null; const byId = new Map();
-$$('#kinds .tab').forEach((b) => (b.onclick = () => { kind = b.dataset.k; $$('#kinds .tab').forEach((x) => x.classList.toggle('on', x === b)); }));
-$$('#filters .tab').forEach((b) => (b.onclick = () => { filter = b.dataset.f; $$('#filters .tab').forEach((x) => x.classList.toggle('on', x === b)); load(true); }));
+$$('#kinds button').forEach((b) => (b.onclick = () => setKind(b.dataset.k)));
+$$('#filters button').forEach((b) => (b.onclick = () => { filter = b.dataset.f; $$('#filters button').forEach((x) => x.classList.toggle('on', x === b)); load(true); }));
 
 const KIND = { win: ['🏆 Win', 'ok'], question: ['❓ Question', 'info'], struggle: ['💭 Struggle', 'warn'], tip: ['💡 Tip', 'amber'] };
 const REACTS = [['glow', '💛', 'Glow'], ['hug', '🤗', 'Hug'], ['haha', '😂', 'Haha'], ['wow', '😮', 'Wow'], ['salute', '🫡', 'Salute']];
@@ -70,13 +66,16 @@ function card(p) {
       ${p.mine || STAFF.includes(me.role) ? '<button class="react" data-remove title="Delete">🗑️</button>' : ''}</div>
     <div class="comments hidden"></div></article>`;
 }
+const STARTS = [['post', 'Introduce Yourself', 'Where you are and what you do.', 'Hi, circle! I am working from '], ['win', 'Share A Win', 'Big or small, it counts.', 'Today I am proud of '], ['question', 'Ask A Question', 'Someone here has the answer.', 'How do you '], ['tip', 'Give A Tip', 'One thing that saves you time.', 'One trick that saves me time: ']];
+const setKind = (k) => { kind = k; $$('#kinds button').forEach((x) => { x.classList.toggle('on', x.dataset.k === k); x.setAttribute('aria-pressed', x.dataset.k === k); }); };
 async function load(reset) {
   if (reset) { next = null; $('#posts').innerHTML = ''; }
   const q = new URLSearchParams(); if (next) q.set('before', next); if (filter) q.set('kind', filter); if (tag) q.set('tag', tag);
   const r = await api('feed?' + q);
   if (reset && r.boosted.length) $('#posts').insertAdjacentHTML('beforeend', r.boosted.map(card).join(''));
   $('#posts').insertAdjacentHTML('beforeend', r.posts.map(card).join(''));
-  if (reset && !r.posts.length && !r.boosted.length) $('#posts').innerHTML = '<div class="empty">No posts yet. Say hello to the circle 👋</div>';
+  if (reset && !r.posts.length && !r.boosted.length) $('#posts').innerHTML = filter || tag ? '<div class="empty">Nothing here yet. Be the first to post one.</div>'
+    : `<div class="card"><h2 style="font-size:1.6rem">Start The Conversation</h2><p class="muted" style="margin:0">The circle is brand new, so your post will be one of the first. Pick one to begin.</p><div class="start">${STARTS.map(([k, t, d, x]) => `<button data-start="${k}" data-text="${esc(x)}"><b>${t}</b>${d}</button>`).join('')}</div></div>`;
   next = r.next; $('#older').classList.toggle('hidden', !next);
 }
 $('#older').onclick = () => load(false);
@@ -85,7 +84,9 @@ const readHash = () => { const m = location.hash.match(/^#tag=(.+)$/); tag = m ?
 $('#tagfilter').onclick = () => { history.replaceState(null, '', location.pathname); readHash(); load(true); };
 window.addEventListener('hashchange', () => { readHash(); if (tag) load(true); });
 readHash(); await load(true);
-if (location.hash && !tag) document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+const compose = () => { if (location.hash === '#new') { history.replaceState(null, '', location.pathname); window.scrollTo({ top: 0 }); $('#text').focus(); return true; } };
+window.addEventListener('hashchange', compose);
+if (!compose() && location.hash && !tag) document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
 $('#compose').onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { try {
   const r = await api('feed/post', { body: { text: $('#text').value, kind, hub: $('#hub').value } });
@@ -107,6 +108,7 @@ $('#bff-suggest').onclick = async (e) => {
 };
 
 $('#posts').onclick = async (e) => {
+  const st = e.target.closest('[data-start]'); if (st) { setKind(st.dataset.start); const t = $('#text'); t.value = st.dataset.text; t.focus(); t.setSelectionRange(t.value.length, t.value.length); return; }
   const art = e.target.closest('article'); if (!art) return; const id = art.dataset.id;
   const rb = e.target.closest('[data-react]');
   try {
@@ -133,7 +135,7 @@ async function toggleComments(art) {
 
 const { suggestions } = await api('connect/list');
 $('#suggest').innerHTML = suggestions.slice(0, 5).map((p) => `<div class="person">${avatar(p.name, 38)}<div class="grow"><a href="/profile.html?id=${p.id}">${esc(p.name)}</a><div class="faint small">${esc(p.rank_name)}${p.hub ? ' · #' + esc(p.hub) : ''}</div></div>
-  <button class="btn quiet sm" data-connect="${p.id}">Connect</button></div>`).join('') || '<p class="muted small">You\'re connected with everyone so far 🎉</p>';
+  <button class="btn quiet sm" data-connect="${p.id}">Connect</button></div>`).join('') || '<p class="muted small">Nobody new right now. Check back soon.</p>';
 $('#suggest').onclick = async (e) => { const id = e.target.dataset.connect; if (!id) return;
   try { const r = await api('connect/request', { body: { user_id: id } }); e.target.textContent = r.status === 'accepted' ? 'Connected' : 'Requested'; e.target.disabled = true; } catch (err) { toast(err.message, 'err'); } };
 </script>

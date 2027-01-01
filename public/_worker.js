@@ -4905,6 +4905,7 @@ var worker_default = {
     const { pathname } = new URL(request.url);
     if (pathname === "/api" || pathname.startsWith("/api/")) return handleApi(request, env, ctx);
     if (/^\/_worker\.js/i.test(pathname)) return new Response("Not found", { status: 404 });
+    if (pathname === "/googlef0589b557b4e6279.html") return new Response("google-site-verification: googlef0589b557b4e6279.html", { headers: { "content-type": "text/html; charset=utf-8" } });
     return env.ASSETS.fetch(request);
   }
 };

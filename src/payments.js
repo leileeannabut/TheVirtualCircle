@@ -10,10 +10,18 @@ const CONSULT_TAKEN = `SELECT 1 FROM consultations WHERE practitioner_id = ? AND
 
 const basic = (key) => 'Basic ' + btoa(key + ':');
 
+// What the platform itself charges for. When its price in Settings is 0 (donations only), it is granted straight away with no checkout.
+// Things a member sells (gigs, modules, consultations) and contributions always go through a real payment.
+const PLATFORM_FEES = ['pro', 'boost', 'job_post', 'unlock'];
+
 // One entry point: PHP → PayMongo Checkout; other currencies → Xendit Invoice.
 export async function checkout(c, o) {
   const meta = { ref_type: o.ref_type, ref_id: o.ref_id, user_id: c.user.id };
   const currency = o.currency || 'PHP';
+  if (PLATFORM_FEES.includes(o.ref_type) && Number(o.amount) === 0) {
+    await processPayment(c, { provider: 'free', event_id: 'free_' + uid(), amount: 0, currency, ...meta });
+    return { paid: true, free: true };
+  }
   const back = (c.cfg.site_url || '') + (o.back || '/app.html');
   if (c.env.DEV_MODE === 'true' && !c.env.PAYMONGO_SECRET_KEY && !c.env.XENDIT_SECRET_KEY) {
     await processPayment(c, { provider: 'dev', event_id: 'dev_' + uid(), amount: o.amount, currency, ...meta });
@@ -136,6 +144,11 @@ export async function processPayment(c, p) {
     }
   } else if (p.ref_type !== 'studio') unmatched = 'unknown payment type ' + p.ref_type;
 
+  if (p.provider === 'free') { // no money moved: grant the item, and keep it out of the ledger and revenue
+    if (unmatched) fail('That is not available any more. Please refresh and try again.', 409);
+    await db.batch(stmts);
+    return { ok: true };
+  }
   if (unmatched) { // keep the money on record, credit nothing, and ask Finance to look
     stmts.length = 0; platform = 0;
     stmts.push(db.insertStmt('platform_requests', { id: uid(), ts, type: 'payment_review', user_id: p.user_id || '', name: 'Payment needs review', email: '', company: p.provider, tier: p.ref_type,

@@ -3,13 +3,19 @@
 <meta name="theme-color" content="#0f1b4d"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
-<title>Circle Ops — The Virtual Circle</title></head><body>
+<title>Admin — The Virtual Circle</title>
+<style>
+  .mstats{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))} .mstats .card{padding:20px 22px}
+  .mstats b{display:block;font:800 clamp(2.4rem,2.9vw,3.4rem)/1.05 var(--display);color:var(--navy);font-variant-numeric:tabular-nums} .mstats strong{display:block;font:700 1.15rem var(--display);margin:6px 0 2px} .mstats span{color:var(--muted)}
+  .joinbars{display:flex;align-items:flex-end;gap:3px;height:150px;margin:14px 0 6px;border-bottom:2px solid var(--line-2)} .joinbars i{flex:1;background:var(--blue);border-radius:4px 4px 0 0} .joinbars i.none{background:var(--line-2)}
+  .mtable{font-size:1rem} .mtable .mname{font:700 1.12rem var(--display);color:var(--navy)} .mtable .chip{margin-bottom:4px} .mtable select{min-width:130px}
+</style></head><body>
 <main class="wrap page">
-  <div class="page-head"><div><div class="eyebrow">Circle Ops · autonomous operations</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Circle Ops</h1>
-    <p class="muted">Two founder hours a week: <b>Monday</b> pulse, <b>Wednesday</b> escalations, <b>Friday</b> strategy. Everything else runs on rules, triggers and the core team.</p></div></div>
+  <div class="page-head"><div><h1 style="font-size:clamp(2.6rem,5vw,4rem);font-weight:800">Admin</h1>
+    <p class="muted">See who has joined, who is active and what has been donated. The other tabs cover ID checks, safety, money and settings.</p></div></div>
   <div class="tabs" id="tabbar" style="margin-bottom:2rem">
-    <button class="tab" data-tab="pulse">Mon · Pulse</button><button class="tab" data-tab="esc">Wed · Escalations</button><button class="tab" data-tab="strat">Fri · Strategy</button>
-    <button class="tab" data-tab="kyc">KYC queue</button><button class="tab" data-tab="fin">Finance</button><button class="tab" data-tab="src">Sourcing feeds</button><button class="tab" data-tab="people">People</button><button class="tab" data-tab="creators">Creators</button><button class="tab" data-tab="hosts">Hosts 🤖</button><button class="tab" data-tab="settings">Settings</button></div>
+    <button class="tab" data-tab="people">Members</button><button class="tab" data-tab="pulse">Mon · Pulse</button><button class="tab" data-tab="esc">Wed · Escalations</button><button class="tab" data-tab="strat">Fri · Strategy</button>
+    <button class="tab" data-tab="kyc">KYC queue</button><button class="tab" data-tab="fin">Finance</button><button class="tab" data-tab="src">Sourcing feeds</button><button class="tab" data-tab="creators">Creators</button><button class="tab" data-tab="hosts">Hosts 🤖</button><button class="tab" data-tab="settings">Settings</button></div>
 
   <div data-panel="pulse">
     <div class="grid g4" id="kpis"></div>
@@ -76,8 +82,19 @@
   </div>
 
   <div data-panel="people" class="hidden">
-    <div class="row" style="margin-bottom:1rem"><input id="uq" placeholder="Search name, email, mobile" style="max-width:360px"></div>
-    <div class="table-wrap"><table><thead><tr><th>Member</th><th>Status</th><th>Risk</th><th>ID</th><th>Role</th></tr></thead><tbody id="users"></tbody></table></div>
+    <div class="mstats" id="mstats" aria-live="polite"></div>
+    <div class="split" style="margin:1.5rem 0">
+      <div class="card"><h3>New members, last 30 days</h3><div class="joinbars" id="joinbars"></div><div class="row between small muted"><span id="jb-from"></span><span>Today</span></div></div>
+      <div class="card"><h3>Members by hub</h3><ul class="list" id="mhubs"></ul></div>
+    </div>
+    <div class="row between" style="margin-bottom:1rem"><h2 style="margin:0">Member List <span class="muted" id="mcount"></span></h2><a class="btn ghost" id="mexport" href="/api/admin/members/export">Download Spreadsheet</a></div>
+    <div class="field-row" style="margin-bottom:1rem">
+      <input id="uq" type="search" placeholder="Search name, email, mobile" aria-label="Search members">
+      <select id="mshow" aria-label="Show"><option value="">Everyone</option><option value="va">VAs</option><option value="client">Employers</option><option value="unverified">ID not checked yet</option><option value="verified">ID verified</option><option value="donors">Donors</option><option value="quiet">Quiet for 30 days</option><option value="blocked">Suspended or banned</option></select>
+      <select id="msort" aria-label="Sort by"><option value="newest">Newest first</option><option value="seen">Last seen</option><option value="donated">Most donated</option><option value="name">Name</option></select>
+    </div>
+    <div class="table-wrap"><table class="mtable"><thead><tr><th>Member</th><th>Type</th><th>Status</th><th>Hub</th><th>Joined</th><th>Last seen</th><th>Donated</th><th>Role</th></tr></thead><tbody id="users"></tbody></table></div>
+    <div class="row" style="margin-top:1rem;justify-content:center"><button class="btn quiet sm" id="mprev">Previous</button><span class="muted" id="mpage"></span><button class="btn quiet sm" id="mnext">Next</button></div>
     <h3 style="margin-top:2rem">Wellness practitioners</h3><div class="table-wrap"><table><thead><tr><th>Name</th><th>License</th><th>Specialty</th><th>Rate</th><th>Verified</th></tr></thead><tbody id="pracs"></tbody></table></div>
     <p class="faint small">Verify each license with the licensing board that issued it before approving.</p>
   </div>
@@ -86,12 +103,12 @@
 import { api, $, $$, esc, shell, toast, when, peso, usd, chip, tabs, say, busy, STAFF, FINANCE, handlePayment } from '/js/app.js';
 const { user: me } = await shell({ auth: true, roles: [...STAFF, ...FINANCE] });
 const isStaff = STAFF.includes(me.role), isFin = FINANCE.includes(me.role) || me.role === 'admin_it';
-const allowed = { pulse: true, esc: isStaff, strat: true, kyc: isStaff, fin: isFin, src: isStaff, people: isStaff, creators: isStaff, hosts: isStaff, settings: ['founder', 'admin_it', 'gm', 'cpa'].includes(me.role) };
+const allowed = { pulse: true, esc: isStaff, strat: true, kyc: isStaff, fin: isFin, src: isStaff, people: ['founder', 'gm', 'ea', 'admin_it'].includes(me.role), creators: isStaff, hosts: isStaff, settings: ['founder', 'admin_it', 'gm', 'cpa'].includes(me.role) };
 $$('#tabbar .tab').forEach((t) => { if (!allowed[t.dataset.tab]) t.remove(); });
 const qp = new URLSearchParams(location.search);
 if (qp.get('drive') === 'connected') toast('Google Drive connected ✨', 'ok');
 if (qp.get('drive_error')) toast(qp.get('drive_error'), 'err');
-const day = new Date().getDay(); const def = qp.has('drive') || qp.has('drive_error') ? 'settings' : day === 3 ? 'esc' : day === 5 ? 'strat' : 'pulse';
+const def = qp.has('drive') || qp.has('drive_error') ? 'settings' : allowed.people ? 'people' : 'pulse';
 $(`#tabbar [data-tab="${def}"]`)?.classList.add('on');
 const fail = (e) => toast(e.message, 'err');
 const money = (n, c) => (c === 'USD' ? usd(n) : peso(n));
@@ -167,14 +184,37 @@ async function src() { const { sources } = await api('admin/sources');
 $('#srcs').onclick = (e) => { const id = e.target.dataset.run; if (!id) return; busy(e.target, async () => { try { const r = await api('admin/sources/run', { body: { id } }); toast((r.results[0]?.added ?? 0) + ' new item(s)' + (r.results[0]?.error ? ' · ' + r.results[0].error : ''), r.results[0]?.error ? 'err' : 'ok'); src(); } catch (err) { fail(err); } }); };
 $('#srcf').onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { try { await api('admin/sources/save', { body: Object.fromEntries(new FormData(e.target)) }); e.target.reset(); say($('#srcm'), 'Added', 'ok'); src(); } catch (err) { say($('#srcm'), err.message); } }); };
 
-async function people() { const q = $('#uq').value; const { users, roles } = await api('admin/users?q=' + encodeURIComponent(q));
-  $('#users').innerHTML = users.map((u) => `<tr><td><b>${esc(u.name)}</b><br><span class="small">${esc(u.email)}</span><div class="chips">${u.badges.map((b) => chip(b)).join('')}</div></td>
-    <td>${chip(u.status, u.status === 'active' ? 'ok' : u.status === 'banned' ? 'bad' : 'warn')}</td><td>${u.risk_points}</td><td class="small faint" style="max-width:120px;overflow-wrap:anywhere">${esc(u.id)}</td>
-    <td><select data-role="${u.id}">${roles.map((r) => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select></td></tr>`).join('');
+const nice = (n) => Number(n || 0).toLocaleString();
+const mq = () => new URLSearchParams({ q: $('#uq').value, show: $('#mshow').value, sort: $('#msort').value });
+const ROLES = ['va', 'client', 'recruiter', 'mentor', 'practitioner', 'moderator', 'founder', 'gm', 'ea', 'admin_it', 'cpa'];
+let mpage = 1, mseq = 0;
+async function memberList() {
+  const q = mq(), seq = ++mseq; $('#mexport').href = '/api/admin/members/export?' + q; q.set('page', mpage);
+  const r = await api('admin/members?' + q); if (seq !== mseq) return; // a newer search has already started
+  $('#mcount').textContent = `(${nice(r.total)})`; $('#mpage').textContent = `Page ${r.page} of ${r.pages}`; $('#mprev').disabled = r.page <= 1; $('#mnext').disabled = r.page >= r.pages;
+  const canRole = ['founder', 'admin_it', 'gm'].includes(me.role), day = (ts) => ts ? new Date(ts).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'Never';
+  $('#users').innerHTML = r.members.map((m) => `<tr><td><a class="mname" href="/profile.html?id=${esc(m.id)}">${esc(m.name)}</a><br><span class="small">${esc(m.email)}</span><br><span class="small muted">${esc(m.mobile)}</span><details class="small muted"><summary>Member ID</summary>${esc(m.id)}</details></td>
+    <td>${m.type === 'client' ? 'Employer' : 'VA'}</td><td>${chip(m.status.replace(/_/g, ' '), m.status === 'active' ? 'ok' : ['banned', 'suspended'].includes(m.status) ? 'bad' : 'warn')}<br>${m.verified ? chip('ID verified', 'info') : chip('ID not checked', 'warn')}${m.risk ? '<br>' + chip(m.risk + ' risk pts', 'bad') : ''}</td>
+    <td>${esc(m.hub || '—')}</td><td class="nowrap">${day(m.joined)}</td><td class="nowrap">${day(m.seen)}</td><td class="nowrap">${m.donated ? '<b>' + peso(m.donated) + '</b>' : '—'}${m.glow ? '<br>' + chip('Glow Keeper', 'amber') : ''}</td>
+    <td>${canRole && m.role !== 'founder' ? `<select data-role="${esc(m.id)}" aria-label="Role of ${esc(m.name)}">${ROLES.map((x) => `<option ${x === m.role ? 'selected' : ''}>${x}</option>`).join('')}</select>` : esc(m.role)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No members match.</td></tr>';
+}
+async function people() {
+  if (!['founder', 'gm', 'admin_it'].includes(me.role)) $('#mexport').classList.add('hidden');
+  const [s] = await Promise.all([api('admin/members/summary'), memberList()]);
+  $('#mstats').innerHTML = [[nice(s.total), 'Total members', `${nice(s.vas)} VAs, ${nice(s.clients)} employers`], [nice(s.today), 'Joined today', `${nice(s.week)} in 7 days, ${nice(s.month)} in 30 days`], [nice(s.active_week), 'Active this week', 'Visited in the last 7 days'],
+    [nice(s.id_waiting), 'IDs waiting for you', `${nice(s.verified)} members verified`], [peso(s.donations.month), 'Donations this month', `${peso(s.donations.total)} from ${nice(s.donations.people)} ${s.donations.people === 1 ? 'person' : 'people'} so far`]]
+    .map(([v, l, d]) => `<div class="card"><b>${v}</b><strong>${l}</strong><span>${d}</span></div>`).join('');
+  const top = Math.max(1, ...s.joins.map((d) => d.n));
+  $('#joinbars').innerHTML = s.joins.map((d) => `<i style="height:${d.n ? Math.max(6, Math.round(100 * d.n / top)) : 2}%" class="${d.n ? '' : 'none'}" title="${d.day}: ${d.n} joined"></i>`).join('');
+  $('#joinbars').setAttribute('role', 'img'); $('#joinbars').setAttribute('aria-label', `${s.month} members joined in the last 30 days; the busiest day had ${Math.max(...s.joins.map((d) => d.n))}`);
+  $('#jb-from').textContent = new Date(s.joins[0].day + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  $('#mhubs').innerHTML = s.hubs.map((h) => `<li><span>${esc(h.name)}</span><b>${nice(h.n)}</b></li>`).join('') || '<li class="muted">No members yet.</li>';
   const { practitioners } = await api('admin/practitioners');
   $('#pracs').innerHTML = practitioners.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.prc_license)}</td><td class="small">${esc(p.specialty)}</td><td>${peso(p.rate)}</td>
     <td><label class="inline" style="margin:0"><input type="checkbox" data-prac="${p.id}" ${p.verified ? 'checked' : ''}> ${p.verified ? 'Verified' : 'Pending'}</label></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No applications yet.</td></tr>'; }
-let ut; $('#uq').oninput = () => { clearTimeout(ut); ut = setTimeout(() => people().catch(fail), 300); };
+let ut; const relist = () => { mpage = 1; return memberList().catch(fail); };
+$('#uq').oninput = () => { clearTimeout(ut); ut = setTimeout(relist, 300); }; $('#mshow').onchange = $('#msort').onchange = relist;
+$('#mprev').onclick = () => { mpage--; memberList().catch(fail); }; $('#mnext').onclick = () => { mpage++; memberList().catch(fail); };
 $('#users').onchange = async (e) => { const id = e.target.dataset.role; if (!id) return; try { await api('admin/users/role', { body: { id, role: e.target.value } }); toast('Role updated', 'ok'); } catch (err) { fail(err); people(); } };
 $('#pracs').onchange = async (e) => { const id = e.target.dataset.prac; if (!id) return; try { await api('admin/practitioners/verify', { body: { id, verified: e.target.checked } }); people(); } catch (err) { fail(err); } };
 

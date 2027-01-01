@@ -81,13 +81,13 @@ const NAV = [
   ['Learn', [[LMS_URL, 'VA Bootcamp', 'cap'], ['/academy.html', 'Circle Bestie', 'spark', 1], ['/mentor.html', 'Mentors', 'teach', 1]]],
   ['Work', [['/jobs.html', 'Jobs', 'bag', 1], [BRIDGEDESK_URL, 'BridgeDesk', 'bridge'], ['/talent.html', 'Talent', 'star', 1], ['/squads.html', 'Squads', 'compass'], ['/studio.html', 'Studio', 'tools'], [GROWTH_URL, 'Growth OS', 'chart'], [LATTIVO_URL, 'Lattivo', 'spark']]],
   ['Care And Safety', [['/scambuster.html', 'Scam-Buster', 'shield'], ['/wellness.html', 'Wellness', 'moon']]],
-  ['Support The Circle', [['/pro.html', 'Membership', 'gift'], ['/ambassador.html', 'Ambassadors', 'flag', 1]]],
+  ['Support The Circle', [['/pro.html', 'Donate', 'gift'], ['/ambassador.html', 'Ambassadors', 'flag', 1]]],
 ];
 // Account and staff pages
 const MORE = [
   { href: '/app.html', label: 'My Dashboard', icon: 'user' },
   { href: '/cms.html', label: 'Academy Editor', icon: 'pen', minRank: 3 },
-  { href: '/admin.html', label: 'Circle Ops', icon: 'shield', roles: [...STAFF, ...FINANCE] },
+  { href: '/admin.html', label: 'Admin', icon: 'shield', roles: [...STAFF, ...FINANCE] },
 ];
 // Pages without the side menu when signed out: the front door, not the community itself
 const FRONT = /^\/(index|join|setup|connect|privacy|admin-login|404)?$/;
@@ -147,9 +147,9 @@ export async function shell(opts = {}) {
   const f = document.createElement('footer'); f.className = 'site';
   const out = (h, t) => `<a href="${h}" target="_blank" rel="noopener">${t}</a>`;
   f.innerHTML = `<div class="wrap"><div><b>The Virtual Circle</b>Keep the Virtual Circle Glowing ✨<br>The online home for virtual assistants, in every time zone.</div>
-    <div><b>Community</b><a href="/join.html">Join Free</a><a href="/scambuster.html">Check A Job Offer</a><a href="/pro.html">Support The Circle</a></div>
+    <div><b>Community</b><a href="/join.html">Join Free</a><a href="/scambuster.html">Check A Job Offer</a><a href="/pro.html">Donate</a></div>
     <div><b>Our Network</b>${out(LMS_URL, 'VA Bootcamp')}${out(BRIDGEDESK_URL, 'BridgeDesk')}${out(GROWTH_URL, 'Growth OS')}${out(LATTIVO_URL, 'Lattivo')}</div>
-    <div><b>Help</b><a href="/wellness.html#crisis">Crisis Lines</a><a href="/privacy.html">Privacy</a><a href="/privacy.html#terms">Terms</a></div></div>`;
+    <div><b>Help</b><a href="/wellness.html#crisis">Crisis Lines</a><a href="/privacy.html">Privacy</a><a href="/privacy.html#terms">Terms</a><a href="/admin-login.html">Admin Sign-In</a></div></div>`;
   document.body.append(f);
   if (u && u.status !== 'active' && opts.needActive && !STAFF.includes(u.role)) {
     const main = $('main');

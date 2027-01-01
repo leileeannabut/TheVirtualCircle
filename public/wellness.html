@@ -23,7 +23,7 @@
       <div><h2 style="font-size:1.6rem">Practitioners</h2><div class="grid g2" id="pracs" style="margin-top:1rem"></div></div>
       <div class="stack">
         <div class="card"><h3>My sessions</h3><ul class="list" id="mine"></ul></div>
-        <div class="card soft"><h3>Are you a licensed practitioner?</h3><p class="muted small">Join the Circle Wellness. We verify your license before you appear here. Platform fee: <span id="fee">15</span>% per session.</p>
+        <div class="card soft"><h3>Are you a licensed practitioner?</h3><p class="muted small">Join the Circle Wellness. We verify your license before you appear here. <span id="fee">You keep everything you earn.</span></p>
           <details><summary class="btn ghost sm">Apply</summary>
           <form id="apply"><label for="a-lic">License number</label><input id="a-lic" name="prc_license" required>
             <label for="a-spec">Specialty</label><input id="a-spec" name="specialty" placeholder="Psychiatrist, Psychologist, Guidance counselor…" required>
@@ -41,7 +41,7 @@ import { api, $, esc, shell, toast, when, peso, handlePayment, say, busy } from 
 const { user } = await shell();
 const cfg = await api('config').catch(() => ({ crisis_resources: [] }));
 $('#crisis-list').innerHTML = cfg.crisis_resources.map((c) => `<li><b>${esc(c.name)}:</b> ${esc(c.contact)}</li>`).join('');
-$('#fee').textContent = cfg.consult_platform_pct ?? 15;
+if (cfg.consult_platform_pct) $('#fee').textContent = `Platform fee: ${cfg.consult_platform_pct}% per session.`;
 if (new URLSearchParams(location.search).get('paid')) toast('Booked — your session link is under My sessions 💛', 'ok');
 if (!user) { $('#signed-out').classList.remove('hidden'); }
 else {

@@ -57,7 +57,7 @@ async function market() {
     <div class="chips" style="margin-bottom:.8rem">${t.badges.map((b) => chip(b, 'amber')).join('')}</div>
     <p class="muted small">${esc(t.bio || 'No bio yet.')}</p>
     <div class="chips" style="margin-bottom:1rem">${String(t.skills).split(',').filter(Boolean).map((s) => chip(s.trim())).join('')}</div>
-    <div class="row between"><span class="muted small">${esc(t.rate || '')}</span>${canUnlock && t.id !== me.id ? `<button class="btn sm" data-unlock="${t.id}">Unlock chat · ${peso(unlock_fee_php)}</button>` : ''}</div></div>`).join('')
+    <div class="row between"><span class="muted small">${esc(t.rate || '')}</span>${canUnlock && t.id !== me.id ? `<button class="btn sm" data-unlock="${t.id}">${unlock_fee_php ? 'Unlock chat · ' + peso(unlock_fee_php) : 'Message, free'}</button>` : ''}</div></div>`).join('')
     || '<div class="empty">No verified VAs match those filters yet.</div>';
 }
 $('#mf').oninput = market;

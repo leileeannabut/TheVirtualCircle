@@ -5,7 +5,10 @@ import { checkout } from './payments.js';
 import { need, needActive, cardUser, addBadge, dmId, STAFF } from './routes.js';
 
 // ── ranks, privileges, Pro ──
-export const isPro = (u) => !!u && (u.pro_until || 0) > now();
+// With the Pro price set to 0 (donations only), every member has everything Pro used to unlock.
+export const proFree = (c) => cfgNum(c, 'pro_price_php') === 0;
+export const isPro = (c, u) => !!u && (proFree(c) || (u.pro_until || 0) > now());
+export const proCutoff = (c) => (proFree(c) ? -1 : now()); // for SQL: pro_until > proCutoff(c)
 export function can(c, u, priv) {
   if (!u) return false;
   if (STAFF.includes(u.role)) return true;
@@ -171,6 +174,7 @@ export const SOCIAL_ROUTES = {
   async 'POST feed/boost'(c) {
     const u = needActive(c);
     const p = await c.db.first('SELECT * FROM posts WHERE id = ? AND user_id = ? AND removed = 0', c.body.post_id, u.id) || fail('You can only boost your own posts.', 404);
+    if (!cfgNum(c, 'boost_fee_php') && await c.db.first('SELECT 1 FROM posts WHERE user_id = ? AND removed = 0 AND boosted_until > ?', u.id, now())) fail('You already have a boosted post. You can boost another when its 7 days are over.', 409);
     return checkout(c, { ref_type: 'boost', ref_id: p.id, amount: cfgNum(c, 'boost_fee_php'), description: 'Boost a post for 7 days', back: '/feed.html' });
   },
 
@@ -301,7 +305,7 @@ export const SOCIAL_ROUTES = {
       (SELECT COUNT(*) FROM lesson_progress p WHERE p.course_id = co.id AND p.user_id = ? AND p.passed = 1) passed,
       (SELECT 1 FROM certificates ce WHERE ce.course_id = co.id AND ce.user_id = ?) certified
       FROM courses co WHERE co.status = 'published' ORDER BY co.sort, co.created_at`, u.id, u.id);
-    return { courses: rows.map((r) => ({ id: r.id, title: r.title, summary: r.summary, level: r.level, pro: !!r.pro, locked: !!r.pro && !isPro(u), lessons: r.lessons, passed: r.passed, certified: !!r.certified })), pro: isPro(u) };
+    return { courses: rows.map((r) => ({ id: r.id, title: r.title, summary: r.summary, level: r.level, pro: !!r.pro, locked: !!r.pro && !isPro(c, u), lessons: r.lessons, passed: r.passed, certified: !!r.certified })), pro: isPro(c, u) };
   },
   async 'GET learn/course'(c) {
     const u = needActive(c);
@@ -309,20 +313,20 @@ export const SOCIAL_ROUTES = {
     if (co.status !== 'published' && !canAuthor(c, u)) fail('Course not found', 404);
     const lessons = await c.db.all(`SELECT l.id, l.title, l.position, l.simulator, p.score, p.passed FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id = l.id AND p.user_id = ?
       WHERE l.course_id = ? ORDER BY l.position`, u.id, co.id);
-    return { course: { id: co.id, title: co.title, summary: co.summary, level: co.level, pro: !!co.pro, locked: !!co.pro && !isPro(u) }, lessons: lessons.map((l) => ({ ...l, passed: !!l.passed })) };
+    return { course: { id: co.id, title: co.title, summary: co.summary, level: co.level, pro: !!co.pro, locked: !!co.pro && !isPro(c, u) }, lessons: lessons.map((l) => ({ ...l, passed: !!l.passed })) };
   },
   async 'GET learn/lesson'(c) {
     const u = needActive(c);
     const l = await c.db.first('SELECT l.*, co.pro, co.status FROM lessons l JOIN courses co ON co.id = l.course_id WHERE l.id = ?', clean(c.query.id, 80)) || fail('Lesson not found', 404);
     if (l.status !== 'published' && !canAuthor(c, u)) fail('Lesson not found', 404);
-    if (l.pro && !isPro(u) && !canAuthor(c, u)) fail('This training material is part of Tier 2 · Circle Pro. Upgrade on the Membership page to unlock it.', 402);
+    if (l.pro && !isPro(c, u) && !canAuthor(c, u)) fail('This training material is part of Tier 2 · Circle Pro. Upgrade on the Membership page to unlock it.', 402);
     return { lesson: { id: l.id, course_id: l.course_id, title: l.title, slides: pj(l.slides, []), simulator: l.simulator, pass_pct: l.pass_pct,
       quiz: pj(l.quiz, []).map(({ q, choices }) => ({ q, choices })) } };
   },
   async 'POST learn/submit'(c) {
     const u = needActive(c); await rate(c, 'quiz:' + u.id, 60, 3600);
     const l = await c.db.first('SELECT l.*, co.title AS course_title, co.pro FROM lessons l JOIN courses co ON co.id = l.course_id WHERE l.id = ?', clean(c.body.lesson_id, 80)) || fail('Lesson not found', 404);
-    if (l.pro && !isPro(u) && !canAuthor(c, u)) fail('This training material is part of Tier 2 · Circle Pro.', 402);
+    if (l.pro && !isPro(c, u) && !canAuthor(c, u)) fail('This training material is part of Tier 2 · Circle Pro.', 402);
     const quiz = pj(l.quiz, []); const answers = Array.isArray(c.body.answers) ? c.body.answers : [];
     const results = quiz.map((q, i) => ({ correct: Number(answers[i]) === q.answer, answer: q.answer, explain: q.explain }));
     const score = quiz.length ? Math.round(100 * results.filter((r) => r.correct).length / quiz.length) : 100;
@@ -402,20 +406,21 @@ export const SOCIAL_ROUTES = {
   // ───────── Tier 2 · Circle Pro ─────────
   async 'GET pro/status'(c) {
     const u = need(c);
-    return { pro: isPro(u), pro_until: u.pro_until || 0, price_php: cfgNum(c, 'pro_price_php'), free_ai_sims_per_day: cfgNum(c, 'free_ai_sims_per_day') };
+    return { pro: isPro(c, u), pro_until: u.pro_until || 0, price_php: cfgNum(c, 'pro_price_php'), free_ai_sims_per_day: cfgNum(c, 'free_ai_sims_per_day') };
   },
   async 'POST pro/subscribe'(c) {
     needActive(c);
     return checkout(c, { ref_type: 'pro', ref_id: c.user.id, amount: cfgNum(c, 'pro_price_php'), description: 'Tier 2 · Circle Pro membership (30 days)', back: '/pro.html?for=pro' });
   },
 
-  // ───────── Direct job posts (clients pay, VAs apply free) ─────────
+  // ───────── Direct job posts (VAs always apply free) ─────────
   async 'POST jobs/create'(c) {
     const u = needActive(c, ['client', 'recruiter', ...STAFF]);
     const b = c.body; const title = clean(b.title, 140); if (title.length < 4) fail('Add a job title.');
     const description = cleanText(b.description, 4000).replace(/\\n/g, '\n'); if (description.length < 40) fail('Describe the role (40+ characters).');
     const scan = heuristicScan([title, b.rate, description].join(' '));
     if (scan.rating === 'danger') { fail('This post looks like a scam pattern (' + scan.flags.join(', ') + '). Legit jobs never ask VAs to pay, use crypto, or move to Telegram.'); }
+    if (!cfgNum(c, 'job_post_fee_php')) await rate(c, 'freejob:' + u.id, 10, 86400);
     const id = uid();
     await c.db.insert('jobs', { id, source_id: 'direct', source_url: '', title, company: clean(b.company, 120), location: clean(b.location, 120) || 'Remote', rate: clean(b.rate, 80),
       tags: clean(b.tags, 300), posted_at: new Date().toISOString().slice(0, 10), ingested_at: now(), safety_rating: 'safe', safety_flags: '[]', hash: 'direct:' + id,
@@ -455,9 +460,9 @@ export const SOCIAL_ROUTES = {
 
 // Free plan: limited AI role-plays per day (Pro is unlimited). Called by Circle Bestie before starting a new scenario.
 export async function checkSimAllowance(c, u) {
-  if (isPro(u) || STAFF.includes(u.role)) return;
+  if ((!proFree(c) && isPro(c, u)) || STAFF.includes(u.role)) return; // free for everyone still means a daily limit, because each role-play costs AI credits
   const start = new Date(); start.setUTCHours(-8, 0, 0, 0); // midnight Manila
   if (start.getTime() > now()) start.setUTCDate(start.getUTCDate() - 1);
   const n = (await c.db.first("SELECT COUNT(*) n FROM simulations WHERE user_id = ? AND ts >= ? AND scenario NOT LIKE 'sim:%'", u.id, start.getTime())).n;
-  if (n >= cfgNum(c, 'free_ai_sims_per_day')) fail(`You've used today's ${cfgNum(c, 'free_ai_sims_per_day')} free AI simulations. Circle Academy simulators and lessons are unlimited, or go Tier 2 · Circle Pro for unlimited AI role-play.`, 402);
+  if (n >= cfgNum(c, 'free_ai_sims_per_day')) fail(`You've used today's ${cfgNum(c, 'free_ai_sims_per_day')} free AI simulations. Circle Academy simulators and lessons are unlimited${proFree(c) ? ', and your role-plays reset at midnight, Manila time.' : ', or go Tier 2 · Circle Pro for unlimited AI role-play.'}`, 402);
 }

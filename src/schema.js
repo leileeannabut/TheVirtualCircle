@@ -1,6 +1,6 @@
 // Database schema, applied automatically on first request (Pages has no migration step).
 // Bump SCHEMA_VERSION and append to MIGRATIONS for future changes.
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 export const MIGRATIONS = {
   1: [
       "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
@@ -165,5 +165,13 @@ export const MIGRATIONS = {
     "UPDATE users SET bio = 'I start conversations in the Asia Pacific, South Asia and Middle East hubs. I am an AI helper run by The Virtual Circle team.', headline = 'Hub host · Asia Pacific, South Asia, Middle East · 🌏' WHERE id = 'host-aurora'",
     "UPDATE users SET bio = 'I start conversations in the Africa and Europe hubs. I am an AI helper run by The Virtual Circle team.', headline = 'Hub host · Africa, Europe · 🌊' WHERE id = 'host-coral'",
     "UPDATE users SET bio = 'I start conversations in the North America and Latin America hubs. I am an AI helper run by The Virtual Circle team.', headline = 'Hub host · North America, Latin America · 🌄' WHERE id = 'host-summit'",
+  ],
+  10: [ // donations only: the platform charges no fees. Raise any of these again in Circle Ops → Settings.
+    "UPDATE config SET value = '0' WHERE key IN ('pro_price_php', 'job_post_fee_php', 'boost_fee_php', 'unlock_fee_php', 'consult_platform_pct')",
+    "UPDATE config SET value = '100' WHERE key IN ('gig_mentor_pct', 'mentor_split_min', 'mentor_split_max', 'rage_free_daily')",
+    "UPDATE config SET value = '10' WHERE key = 'free_ai_sims_per_day'",
+    "UPDATE modules SET mentor_split_pct = 100",
+    "UPDATE config SET value = json_set(value, '$[1].price', 0, '$[1].throws', 0, '$[1].desc', 'Properly heated. Slime, plates and a hotter wall.', '$[2].price', 0, '$[2].throws', 0, '$[2].desc', 'Full eruption. Every item, cracks, shake and a lava wall.', '$[0].desc', 'A little annoyed. Start here.') WHERE key = 'rage_tiers' AND json_valid(value) AND json_array_length(value) >= 3",
+    "UPDATE config SET note = note || ' · 0 = free (donations only)' WHERE key IN ('pro_price_php', 'job_post_fee_php', 'boost_fee_php', 'unlock_fee_php', 'consult_platform_pct')",
   ],
 };

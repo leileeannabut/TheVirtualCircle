@@ -4,7 +4,7 @@ import { OFF_PLATFORM, penalize, screenText, scanText, gemini, sendSms } from '.
 import { checkout, processPayment, runPayouts, CONSULT_CLASH } from './payments.js';
 import { ingest } from './ingest.js';
 import { SCENARIOS, offlineReply, offlineGrade } from './scenarios.js';
-import { canDm, can, checkSimAllowance, rankName } from './social.js';
+import { canDm, can, checkSimAllowance, rankName, proCutoff } from './social.js';
 import { needTeacher } from './membership.js';
 import { putFile, getFile, storageMode, driveConnectUrl, driveFinishConnect, driveDisconnect } from './storage.js';
 
@@ -301,6 +301,7 @@ export const ROUTES = {
     if (!va) fail('That VA is not available.', 404);
     let m = await c.db.first("SELECT * FROM matches_and_unlocks WHERE client_id = ? AND va_id = ? AND type = 'unlock'", u.id, va.id);
     if (m?.status === 'unlocked') return { already: true, channel: dmId(u.id, va.id) };
+    if (!cfgNum(c, 'unlock_fee_php')) await rate(c, 'freeunlock:' + u.id, 20, 86400); // keeps free unlocks from becoming mass messages
     if (!m) m = await c.db.insert('matches_and_unlocks', { ts: now(), client_id: u.id, va_id: va.id, type: 'unlock', status: 'pending_payment', amount: cfgNum(c, 'unlock_fee_php'), currency: 'PHP' });
     const r = await checkout(c, { ref_type: 'unlock', ref_id: m.id, amount: cfgNum(c, 'unlock_fee_php'), description: 'Unlock on-platform chat with ' + va.name, back: '/talent.html' });
     return { ...r, channel: dmId(u.id, va.id) };
@@ -453,7 +454,7 @@ export const ROUTES = {
     need(c);
     // Only modules whose mentor still qualifies to sell (Tier 2 + mentor rank) are listed.
     const rows = await c.db.all(`SELECT m.*, t.hourly_rate, u.name AS mentor FROM modules m JOIN mentors t ON t.id = m.mentor_id JOIN users u ON u.id = t.user_id
-      WHERE m.active = 1 AND u.status = 'active' AND ((u.pro_until > ? AND u.va_rank >= ?) OR u.role IN ('founder','gm','ea','admin_it','moderator'))`, now(), cfgJson(c, 'rank_privileges', {}).mentor ?? 2);
+      WHERE m.active = 1 AND u.status = 'active' AND ((u.pro_until > ? AND u.va_rank >= ?) OR u.role IN ('founder','gm','ea','admin_it','moderator'))`, proCutoff(c), cfgJson(c, 'rank_privileges', {}).mentor ?? 2);
     return { modules: rows.map((m) => ({ id: m.id, title: m.title, price: m.price, description: m.description, mentor: m.mentor, hourly_rate: m.hourly_rate })) };
   },
   async 'GET mentor/me'(c) {
@@ -496,7 +497,7 @@ export const ROUTES = {
   async 'POST mentor/buy'(c) {
     const u = needVerified(c);
     const m = await c.db.first(`SELECT m.*, t.user_id AS mentor_user FROM modules m JOIN mentors t ON t.id = m.mentor_id JOIN users u ON u.id = t.user_id WHERE m.id = ? AND m.active = 1 AND u.status = 'active' AND ((u.pro_until > ? AND u.va_rank >= ?) OR u.role IN ('founder','gm','ea','admin_it','moderator'))`,
-      c.body.module_id, now(), cfgJson(c, 'rank_privileges', {}).mentor ?? 2) || fail('Module not available.', 404);
+      c.body.module_id, proCutoff(c), cfgJson(c, 'rank_privileges', {}).mentor ?? 2) || fail('Module not available.', 404);
     if (m.mentor_user === u.id) fail('This is your own module.', 409);
     if (await c.db.first("SELECT 1 FROM transactions_ledger WHERE type = 'payment' AND ref_type = 'module' AND ref_id = ? AND payer_id = ? AND status = 'settled'", m.id, u.id)) fail('You already have this module. Message your mentor if the materials have not arrived.', 409);
     return checkout(c, { ref_type: 'module', ref_id: m.id, amount: m.price, description: 'Training module: ' + m.title, back: '/mentor.html?for=shop' });

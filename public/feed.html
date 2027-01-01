@@ -117,7 +117,7 @@ $('#posts').onclick = async (e) => {
       if (open) toggleComments(document.getElementById(id)); return; }
     if (e.target.closest('[data-comments]')) return toggleComments(art);
     if (e.target.closest('[data-remove]')) { if (!confirm('Delete this post?')) return; await api('feed/remove', { body: { id } }); art.remove(); return; }
-    if (e.target.closest('[data-boost]')) { if (!confirm(`Boost this post to the top of the feed for 7 days for ₱${cfg.boost_fee_php || 199}?`)) return; handlePayment(await api('feed/boost', { body: { post_id: id } }), 'Boost is live ✨') && load(true); }
+    if (e.target.closest('[data-boost]')) { if (!confirm(`Boost this post to the top of the feed for 7 days${cfg.boost_fee_php ? ' for ₱' + cfg.boost_fee_php : ', free'}?`)) return; handlePayment(await api('feed/boost', { body: { post_id: id } }), 'Boost is live ✨') && load(true); }
   } catch (err) { toast(err.message, 'err'); }
 };
 async function toggleComments(art) {

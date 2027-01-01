@@ -1,5 +1,7 @@
 # How The Virtual Circle earns, with no upfront capital
 
+> **Now: donations only.** Since database version 10 the platform charges no fees: membership, job posts, chat unlocks, boosts and Rage Room levels are free, and mentors and practitioners keep 100% of their own prices. Only donations (`pro.html`) and direct client services (Squads, Studio) bring in money. The prices below are the original defaults; to bring one back, set it in **Admin → Settings**.
+
 ## Membership at a glance
 | Level | Price | What it is |
 |---|---|---|

@@ -225,7 +225,7 @@ export const COMEDY_ROUTES = {
         fail(full ? `The Founding Ambassador cap (${cap}) is full. Raise ambassador_cap in Settings first.`
           : m && m.ambassador_until > t ? 'They are already a Founding Ambassador.' : 'This member is no longer an active, verified VA.', 409);
       }
-      await notify(c, a.user_id, 'ambassador', `🌟 You're a Founding Ambassador! You have ${days} days of free Tier 2 · Circle Pro. Your playbook is ready.`, '/ambassador.html');
+      await notify(c, a.user_id, 'ambassador', `🌟 You're a Founding Ambassador! Your badge is on for ${days} days and your playbook is ready.`, '/ambassador.html');
       await audit(c, 'ambassador_approve', a.user_id, String(days));
       return { ok: true };
     }

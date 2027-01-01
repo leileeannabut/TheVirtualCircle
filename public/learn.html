@@ -43,7 +43,7 @@ const view = (v) => views.forEach((x) => $('#' + x).classList.toggle('hidden', x
 async function catalog() {
   view('catalog');
   const { courses } = await api('learn/courses');
-  $('#catalog').innerHTML = courses.map((c) => `<div class="card"><div class="row between"><span class="chip">${esc(c.level)}</span>${c.pro ? chip('✨ Tier 2', 'amber') : chip('Free', 'ok')}</div>
+  $('#catalog').innerHTML = courses.map((c) => `<div class="card"><div class="row between"><span class="chip">${esc(c.level)}</span>${c.locked ? chip('✨ Tier 2', 'amber') : chip('Free', 'ok')}</div>
     <h3 style="margin-top:.9rem">${esc(c.title)}</h3><p class="muted small">${esc(c.summary)}</p>
     <div class="meter" style="margin:.6rem 0"><i style="width:${c.lessons ? Math.round(100 * c.passed / c.lessons) : 0}%"></i></div>
     <p class="faint small">${c.passed}/${c.lessons} lessons ${c.certified ? '· 🎓 Certified' : ''}</p>

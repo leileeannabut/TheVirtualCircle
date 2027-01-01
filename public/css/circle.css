@@ -70,6 +70,8 @@ footer.site a{display:block;padding:5px 0;color:#dbe2ff;text-decoration:none} fo
 @media(max-width:1040px){.four{grid-template-columns:repeat(2,minmax(0,1fr))}} @media(max-width:600px){.four{grid-template-columns:minmax(0,1fr)}}
 .hubs{display:flex;flex-wrap:wrap;gap:12px} .hubs a{padding:14px 22px;border-radius:12px;background:#0f1b4d;color:#fff;font:700 1.12rem var(--display);text-decoration:none} .hubs a:hover{background:var(--blue)}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,5vw,72px);align-items:start} @media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}} .two .counter{margin:0;max-width:none}
+/* Invitation video on the front page */
+.invite{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(28px,5vw,72px);align-items:center} .invite h2{font-size:clamp(2.4rem,4.6vw,4rem);font-weight:800;line-height:1.02;color:var(--navy)} .invite video{width:100%;aspect-ratio:16/9;border-radius:18px;background:#0f1b4d;display:block} @media(max-width:860px){.invite{grid-template-columns:minmax(0,1fr)}}
 body.front main{min-height:0} body.front footer.site{margin-top:0}
 
 /* Hubs */

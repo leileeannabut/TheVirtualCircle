@@ -97,7 +97,7 @@ function outPrompt() {
     <div class="row" style="justify-content:center;margin-top:.6rem">${others.map((t) => (t.owned > 0
       ? `<button class="btn ghost sm" data-switch="${esc(t.id)}">${esc(t.emoji)} Use ${esc(t.name)} (${t.owned} left)</button>`
       : t.price ? `<button class="btn ghost sm" data-buy="${esc(t.id)}">${esc(t.emoji)} ${esc(t.name)} · ₱${Number(t.price)}</button>` : '')).join('')}${tier.price ? `<button class="btn ghost sm" data-buy="${esc(tier.id)}">${esc(tier.emoji)} Another ${esc(tier.name)} pack · ₱${Number(tier.price)}</button>` : ''}</div>
-    ${!st.supporter ? '<p class="faint small" style="margin-top:1rem">Glow Keepers get extra free throws every day. <a href="/pro.html">Keep the Circle Glowing ✨</a></p>' : ''}
+    ${!st.supporter ? '<p class="faint small" style="margin-top:1rem">Donors get extra free throws every day. <a href="/pro.html">Keep the Circle Glowing ✨</a></p>' : ''}
     <p class="faint small">Overwhelmed? <a href="/wellness.html#crisis">Crisis lines</a> are always free.</p></div>`);
 }
 function coolDown() {

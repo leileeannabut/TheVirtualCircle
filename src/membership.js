@@ -1,21 +1,21 @@
 // Circle Membership, "Keep the Circle Glowing" contributions, the tiered Circle Rage Room, and Tier 2 teaching gigs.
 //   Tier 1 · Circle Member  — free forever.
 //   Glow Keeper             — any contribution ≥ supporter_min_php; supporter perks for supporter_days.
-//   Tier 2 · Circle Pro     — paid (pro_price_php / 30 days): all training materials + earning by teaching.
+//   Tier 2 · Circle Pro     — pro_price_php / 30 days: all training materials + earning by teaching. At 0 (donations only) everyone has it.
 import { fail, now, uid, clean, cfgNum, cfgJson, rate, randHex, round2, audit } from './lib.js';
 import { OFF_PLATFORM, heuristicScan } from './services.js';
 import { checkout } from './payments.js';
 import { need, needActive, STAFF, FINANCE } from './routes.js';
-import { isPro, can, notify, rankName } from './social.js';
+import { isPro, proCutoff, can, notify, rankName } from './social.js';
 
 const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 export const isSupporter = (u) => !!u && (u.supporter_until || 0) > now();
-export const canTeach = (c, u) => STAFF.includes(u.role) || (isPro(u) && can(c, u, 'mentor'));
+export const canTeach = (c, u) => STAFF.includes(u.role) || (isPro(c, u) && can(c, u, 'mentor'));
 export function needTeacher(c) {
   const u = needActive(c);
   if (STAFF.includes(u.role)) return u;
   if (!can(c, u, 'mentor')) fail('Teaching unlocks at Proven VA rank. Raise your rank from your dashboard first.', 403);
-  if (!isPro(u)) fail('Earning from teaching is a Tier 2 · Circle Pro feature. Upgrade on the Circle Membership page.', 402);
+  if (!isPro(c, u)) fail('Earning from teaching is a Tier 2 · Circle Pro feature. Upgrade on the Circle Membership page.', 402);
   return u;
 }
 const manilaDay = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
@@ -30,7 +30,7 @@ export function stripContacts(s) {
 export const GIG_KINDS = { mentoring: '1:1 mentoring', upskill: 'Group upskilling', review: 'Resume & portfolio review', mock: 'Mock client interview', shadow: 'Shadowing session' };
 // SQL fragment: the mentor (alias m) may still teach: active, Tier 2 (or staff), and at least the mentor rank.
 const TEACHER_OK = `m.status = 'active' AND ((m.pro_until > ?1 AND m.va_rank >= ?2) OR m.role IN ('founder','gm','ea','admin_it','moderator'))`;
-const teacherArgs = (c) => [now(), cfgJson(c, 'rank_privileges', {}).mentor ?? 2];
+const teacherArgs = (c) => [proCutoff(c), cfgJson(c, 'rank_privileges', {}).mentor ?? 2];
 
 async function freeAllowance(c, u) {
   const total = cfgNum(c, 'rage_free_daily') + (isSupporter(u) ? cfgNum(c, 'rage_supporter_bonus') : 0);
@@ -56,7 +56,7 @@ export const MEMBERSHIP_ROUTES = {
   async 'GET membership/status'(c) {
     const u = need(c);
     return {
-      tier: isPro(u) ? 2 : 1, pro: isPro(u), pro_until: u.pro_until || 0, supporter: isSupporter(u), supporter_until: u.supporter_until || 0, support_total: u.support_total || 0,
+      tier: isPro(c, u) ? 2 : 1, pro: isPro(c, u), pro_until: u.pro_until || 0, supporter: isSupporter(u), supporter_until: u.supporter_until || 0, support_total: u.support_total || 0,
       can_teach: canTeach(c, u), rank: u.va_rank || 0, rank_name: rankName(c, u.va_rank, u.account_type, u.role), staff: STAFF.includes(u.role),
       prices: { pro: cfgNum(c, 'pro_price_php'), supporter_min: cfgNum(c, 'supporter_min_php'), supporter_days: cfgNum(c, 'supporter_days') },
       gig_mentor_pct: cfgNum(c, 'gig_mentor_pct'), free_ai_sims_per_day: cfgNum(c, 'free_ai_sims_per_day'),
@@ -163,7 +163,7 @@ export const MEMBERSHIP_ROUTES = {
       rating: x.rating, review: x.review, room: 'https://meet.jit.si/' + x.room, mentor: { id: x.mentor_id, name: x.mentor_name }, mentee: { id: x.mentee_id, name: x.mentee_name },
       can_cancel_mentee: x.status === 'confirmed' && x.scheduled_at - now() >= hrs * 3600e3, can_cancel_mentor: x.status === 'confirmed' && x.scheduled_at > now(),
       can_rate: x.status === 'confirmed' && x.scheduled_at <= now(), can_dispute: x.status === 'confirmed' && x.scheduled_at <= now() && now() - x.scheduled_at < rel * 864e5 });
-    return { can_teach: canTeach(c, u), pro: isPro(u), rank_ok: can(c, u, 'mentor'), mentor_pct: cfgNum(c, 'gig_mentor_pct'), min_price: cfgNum(c, 'gig_min_price_php'), kinds: GIG_KINDS,
+    return { can_teach: canTeach(c, u), pro: isPro(c, u), rank_ok: can(c, u, 'mentor'), mentor_pct: cfgNum(c, 'gig_mentor_pct'), min_price: cfgNum(c, 'gig_min_price_php'), kinds: GIG_KINDS,
       cancel_hours: hrs, release_days: rel,
       gigs: gigs.map((g) => ({ id: g.id, title: g.title, kind: g.kind, description: g.description, price: g.price, duration_min: g.duration_min, active: !!g.active, bookings: g.bookings,
         rating: g.rating_count ? Math.round(10 * g.rating_sum / g.rating_count) / 10 : null })),

@@ -6,7 +6,7 @@
 <title>Circle Mentors — The Virtual Circle</title></head><body>
 <main class="wrap page">
   <div class="page-head"><div><div class="eyebrow">Circle Mentors · teaching gigs</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Learn from VAs who've been there</h1>
-    <p class="muted">Book 1:1 mentoring, upskilling sessions, resume reviews and mock interviews with Proven VAs, or buy their training modules. Teachers earn a commission on every session, paid out daily with a BIR 2307 certificate.</p></div>
+    <p class="muted">Book 1:1 mentoring, upskilling sessions, resume reviews and mock interviews with Proven VAs, or buy their training modules. Mentors set their own prices, and the platform takes no cut.</p></div>
     <div class="tabs"><button class="tab on" data-tab="gigs">Teaching gigs</button><button class="tab" data-tab="shop">Modules</button><button class="tab" data-tab="learning">My sessions</button><button class="tab" data-tab="coach">My teaching</button></div></div>
 
   <div data-panel="gigs">
@@ -64,7 +64,7 @@ async function gigs() {
     ${g.mine ? '<p class="faint small">This is your gig.</p>' : `<details style="margin-top:.6rem"><summary class="btn sm">Book a session</summary><form data-book="${g.id}" style="margin-top:.8rem">
       <label>Date &amp; time</label><input type="datetime-local" name="scheduled_at" min="${minLocal()}" value="${minLocal()}" required>
       <label>What do you want help with?</label><textarea name="note" style="min-height:70px"></textarea><button class="btn sm block" style="margin-top:.6rem">Book &amp; pay ${peso(g.price)}</button></form></details>`}</div>`).join('')
-    || '<div class="empty" style="grid-column:1/-1">No teaching gigs yet. Proven VAs on Tier 2 can offer the first one →</div>';
+    || '<div class="empty" style="grid-column:1/-1">No teaching gigs yet. Proven VAs can offer the first one →</div>';
 }
 let gt; $('#g-q').oninput = () => { clearTimeout(gt); gt = setTimeout(gigs, 300); }; $('#g-kind').onchange = gigs;
 $('#gigs').onsubmit = (e) => { e.preventDefault(); const f = e.target; const d = Object.fromEntries(new FormData(f));
@@ -121,8 +121,8 @@ async function coach() {
     ${b.rating ? `<div class="small amber">${'★'.repeat(b.rating)} ${esc(b.review || '')}</div>` : ''}</div>${b.status === 'confirmed' ? `<a class="btn sm" href="${esc(b.room)}" target="_blank" rel="noopener">Join</a>` : ''}${b.can_cancel_mentor ? '<button class="btn quiet sm" data-mcancel>Cancel</button>' : ''}</div>`).join('') || '<p class="muted small">No bookings yet.</p>');
   me = await api('mentor/me');
   $('#earn').innerHTML = `<div class="card stat"><b>${peso(me.earnings.unpaid)}</b><span>Pending (paid out daily)</span></div><div class="card stat"><b>${peso(me.earnings.paid)}</b><span>Paid out</span></div>`;
-  const s = $('#m-split'); s.min = me.split_min; s.max = me.split_max; if (!s.value || +s.value < me.split_min) s.value = Math.round((me.split_min + me.split_max) / 2);
-  $('#splitnote').textContent = `You keep ${me.split_min}–${me.split_max}% of each sale; the rest funds the platform.`; $('#splitv').textContent = s.value;
+  const s = $('#m-split'); s.closest('div').classList.toggle('hidden', me.split_min >= 100); s.min = me.split_min; s.max = me.split_max; if (!s.value || +s.value < me.split_min) s.value = Math.round((me.split_min + me.split_max) / 2);
+  $('#splitnote').textContent = me.split_min >= 100 ? 'You keep all of each sale. The platform takes no cut.' : `You keep ${me.split_min}–${me.split_max}% of each sale; the rest funds the platform.`; $('#splitv').textContent = s.value;
   if (me.mentor) { $('#c-rate').value = me.mentor.hourly_rate; $('#c-bio').value = me.mentor.bio || ''; $('#modf').classList.toggle('hidden', !mine.can_teach); }
   $('#mine').innerHTML = me.modules.map((m) => `<tr><td>${esc(m.title)}${m.active ? '' : ' <span class="chip">hidden</span>'}</td><td>${peso(m.price)}</td><td>${m.mentor_split_pct}%</td><td>${m.sales}</td>
     <td>${mine.can_teach ? `<button class="btn quiet sm" data-edit="${m.id}">Edit</button>` : ''}${m.active ? `<button class="btn quiet sm" data-mpause="${m.id}">Pause</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">${me.mentor ? 'No modules yet — add one below.' : 'Save your coach profile first.'}</td></tr>`;

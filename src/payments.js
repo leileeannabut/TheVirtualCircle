@@ -28,11 +28,11 @@ export async function checkout(c, o) {
     return { paid: true, dev: true };
   }
   if (currency === 'PHP' && c.env.PAYMONGO_SECRET_KEY) {
-    const r = await fetch(((c.env.DEV_MODE === 'true' && c.env.PAYMONGO_API_URL) || 'https://api.paymongo.com') + '/v1/checkout_sessions', {
+    const r = await fetch('https://api.paymongo.com/v1/checkout_sessions', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: basic(c.env.PAYMONGO_SECRET_KEY) },
       body: JSON.stringify({ data: { attributes: {
         line_items: [{ name: o.description, amount: Math.round(o.amount * 100), currency: 'PHP', quantity: 1 }],
-        payment_method_types: o.methods || ['gcash', 'paymaya', 'grab_pay', 'card'], description: o.description, send_email_receipt: true,
+        payment_method_types: ['gcash', 'paymaya', 'grab_pay', 'card'], description: o.description, send_email_receipt: true,
         success_url: back + (back.includes('?') ? '&' : '?') + 'paid=1', cancel_url: back, metadata: meta } } }),
     });
     const d = await r.json().catch(() => ({}));

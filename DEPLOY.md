@@ -119,7 +119,6 @@ PayMongo and Xendit require a **registered business**: a DTI-registered sole pro
 **PayMongo** (GCash, Maya, cards, in pesos):
 1. In the dashboard, open **Developers → API keys** and copy the secret key into `PAYMONGO_SECRET_KEY`.
 2. **Developers → Webhooks → Add**: URL `https://YOUR-SITE/api/webhooks/paymongo`, event `checkout_session.payment.paid`. Copy the webhook secret into `PAYMONGO_WEBHOOK_SECRET`.
-3. Donations then confirm themselves (GCash, or QR Ph for GoTyme and other banks). Ask PayMongo to turn on **QR Ph** for your account. With a `sk_test_` key only the owner sees this, and test donations are never counted.
 
 **Xendit** (USD invoices for squad retainers, GCash payouts to members):
 1. **Settings → API keys**: create a secret key and put it in `XENDIT_SECRET_KEY`.

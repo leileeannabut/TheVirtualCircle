@@ -4259,7 +4259,6 @@ var HOSTS2 = {
   coral: { id: "host-coral", name: "Coral", emoji: "\u{1F30A}" },
   summit: { id: "host-summit", name: "Summit", emoji: "\u{1F304}" }
 };
-var HOST_IDS = Object.values(HOSTS2).map((h) => h.id);
 var MANAGE = ["founder", "admin_it", "gm"];
 var AI = "\u{1F916} (Circle Host \xB7 AI)";
 var manila = (t = now()) => new Date(t + 8 * 36e5);
@@ -4906,6 +4905,7 @@ var worker_default = {
     if (pathname === "/api" || pathname.startsWith("/api/")) return handleApi(request, env, ctx);
     if (/^\/_worker\.js/i.test(pathname)) return new Response("Not found", { status: 404 });
     if (pathname === "/googlef0589b557b4e6279.html") return new Response("google-site-verification: googlef0589b557b4e6279.html", { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (pathname === "/.well-known/assetlinks.json") return Response.json([{ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: "com.thevirtualcircle.community", sha256_cert_fingerprints: ["F1:C6:59:59:01:8E:DC:96:A2:44:CE:C9:B2:CD:48:BB:82:BD:B3:A7:F9:2C:FF:DE:2C:66:9F:BA:C9:3A:1A:63"] } }]);
     return env.ASSETS.fetch(request);
   }
 };

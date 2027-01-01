@@ -152,7 +152,7 @@ export async function shell(opts = {}) {
   const f = document.createElement('footer'); f.className = 'site';
   const out = (h, t) => `<a href="${h}" target="_blank" rel="noopener">${t}</a>`;
   f.innerHTML = `<div class="wrap"><div><b>The Virtual Circle</b>Keep the Virtual Circle Glowing ✨<br>The online home for virtual assistants, in every time zone.</div>
-    <div><b>Community</b><a href="/join.html">Join Free</a><a href="/scambuster.html">Check A Job Offer</a><a href="/guides/">Free Guides</a><a href="/pro.html">Donate</a></div>
+    <div><b>Community</b><a href="/join.html">Join Free</a><a href="/scambuster.html">Check A Job Offer</a><a href="/guides/">Free Guides</a><a href="/pro.html">Donate</a><a href="/get-app.html">Get The App</a></div>
     <div><b>Our Network</b>${out(LMS_URL, 'VA Bootcamp')}${out(BRIDGEDESK_URL, 'BridgeDesk')}${out(GROWTH_URL, 'Growth OS')}${out(LATTIVO_URL, 'Lattivo')}</div>
     <div><b>Help</b><a href="/wellness.html#crisis">Crisis Lines</a><a href="/privacy.html">Privacy</a><a href="/privacy.html#terms">Terms</a><a href="/admin-login.html">Admin Sign-In</a></div></div>`;
   document.body.append(f);
@@ -199,7 +199,7 @@ export function tabs(root = document, onChange) {
     onChange && onChange(id);
   };
   btns.forEach((b) => (b.onclick = () => show(b.dataset.tab)));
-  const first = btns.find((b) => b.classList.contains('on')) || btns[0];
+  const first = btns.find((b) => b.dataset.tab === location.hash.slice(1)) || btns.find((b) => b.classList.contains('on')) || btns[0]; // admin.html#fin opens that tab
   if (first) show(first.dataset.tab);
   return show;
 }

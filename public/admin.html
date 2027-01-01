@@ -86,7 +86,8 @@
   <div data-panel="people" class="hidden">
     <div class="mstats" id="mstats" aria-live="polite"></div>
     <div class="split hidden" style="margin:1.5rem 0" id="donbox">
-      <div class="card"><h3>Donations to check</h3><p class="muted">Open your GCash or GoTyme app and look for the reference number. Only press Received when you see the money.</p><div id="donq"></div></div>
+      <div class="card"><h3>Donations to check</h3><p class="muted">Open your GCash or GoTyme app and look for the reference number. Only press Received when you see the money.</p><div id="donq"></div>
+        <h3 style="margin-top:1.5rem">Automatic confirmation <span id="autochip"></span></h3><p class="muted" id="autotext" style="margin:0"></p></div>
       <div class="card"><h3>Where donations go</h3><p class="muted">Members scan the QR code on the Donate page and see only the last 4 digits. An account shows once it has a QR code.</p>
         <form id="donacc"><fieldset class="donfs"><legend>GCash</legend><label for="gcash_name">Account name</label><input id="gcash_name" name="gcash_name" maxlength="80"><label for="gcash_number">Number</label><input id="gcash_number" name="gcash_number" inputmode="tel" maxlength="40" placeholder="09XXXXXXXXX">
           <label for="gcash_file">QR code picture</label><input type="file" id="gcash_file" data-qr="gcash" accept="image/png,image/jpeg"><p class="faint small" style="margin:.3rem 0 0">In GCash: Profile, My QR Codes, Download.</p><img class="donqr hidden" id="gcash_img" alt="Your GCash QR code"><p class="small" id="gcash_state" style="margin:.5rem 0 0"></p></fieldset>
@@ -236,6 +237,9 @@ $('#donacc').onchange = async (e) => { const k = e.target.dataset.qr, file = e.t
 async function donations() {
   if (!['founder', 'admin_it', 'gm', ...FINANCE].includes(me.role)) return;
   const d = await api('admin/donations'); $('#donbox').classList.remove('hidden');
+  $('#autochip').innerHTML = chip({ live: 'On', test: 'Test mode', off: 'Off' }[d.auto], { live: 'ok', test: 'info', off: 'warn' }[d.auto]);
+  $('#autotext').textContent = { live: 'PayMongo confirms GCash and QR Ph donations by itself. They go straight to your totals and the Glow Wall.', test: 'Only you can see it. Open the Donate page and make a test donation; you get a notification when it works. Then switch to your live PayMongo key.',
+    off: 'You check each donation by hand. To switch this on, add your PayMongo secret key and webhook secret in Cloudflare.' }[d.auto];
   for (const [k, v] of Object.entries(d.accounts)) $('#' + k).value = v;
   for (const k of ['gcash', 'gotyme']) { newQr[k] = ''; $('#' + k + '_file').value = ''; const on = d.qr[k], img = $('#' + k + '_img'); img.classList.toggle('hidden', !on); if (on) img.src = `/api/support/qr?method=${k}&v=${on}`;
     $('#' + k + '_state').innerHTML = on ? chip('Showing on the Donate page', 'ok') : d.accounts[k + '_number'] ? chip('Hidden until you add the QR code', 'warn') : ''; }

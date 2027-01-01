@@ -404,1324 +404,6 @@ async function unseal(c, sealed) {
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(iv) }, await aesKey(c), b64ToBytes(ct)));
 }
 
-// src/social.js
-var proFree = (c) => cfgNum(c, "pro_price_php") === 0;
-var isPro = (c, u) => !!u && (proFree(c) || (u.pro_until || 0) > now());
-var proCutoff = (c) => proFree(c) ? -1 : now();
-function can(c, u, priv) {
-  if (!u) return false;
-  if (STAFF.includes(u.role)) return true;
-  return (u.va_rank || 0) >= (cfgJson(c, "rank_privileges", {})[priv] ?? 99);
-}
-function needPriv(c, priv, msg) {
-  const u = needActive(c);
-  if (!can(c, u, priv)) fail(msg || "Your verification rank does not include this yet. Raise your rank from your dashboard.", 403);
-  return u;
-}
-async function notify(c, userId, type, text, link = "") {
-  if (!userId || c.user && userId === c.user.id) return;
-  await c.db.insert("notifications", { ts: now(), user_id: userId, type, text: clean(text, 240), link, read: 0 });
-}
-var authorSql = "u.id AS author_id, u.name AS author_name, u.va_rank AS author_rank, u.account_type AS author_type, u.role AS author_role, u.supporter_until AS author_supporter_until, u.ambassador_until AS author_ambassador_until, u.pro_until AS author_pro_until, u.hub AS author_hub, u.headline AS author_headline";
-var author = (r, c) => ({ id: r.author_id, name: r.author_name, rank: r.author_rank || 0, rank_name: rankName(c, r.author_rank, r.author_type, r.author_role), pro: (r.author_pro_until || 0) > now(), supporter: (r.author_supporter_until || 0) > now(), ambassador: (r.author_ambassador_until || 0) > now(), host: r.author_type === "host", hub: r.author_hub, headline: r.author_headline });
-var rankName = (c, r, type, role) => role === "host" || type === "host" ? "Circle Host \xB7 AI" : STAFF.includes(role) ? "Circle Team" : type === "client" ? (r || 0) >= 1 ? "Verified Client" : "Client" : cfgJson(c, "rank_names", {})[String(r || 0)] || "Member";
-async function canDm(c, a, b) {
-  const other = a === c.user.id ? b : a;
-  const q = await c.db.first(`SELECT
-    (SELECT 1 FROM connections WHERE status = 'accepted' AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))) con,
-    (SELECT 1 FROM bff_matches WHERE status = 'active' AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))) bff,
-    (SELECT 1 FROM matches_and_unlocks WHERE status = 'unlocked' AND ((client_id = ?1 AND va_id = ?2) OR (client_id = ?2 AND va_id = ?1))) unl,
-    (SELECT 1 FROM job_applications ja JOIN jobs j ON j.id = ja.job_id WHERE (ja.user_id = ?1 AND j.posted_by = ?2) OR (ja.user_id = ?2 AND j.posted_by = ?1)) app,
-    (SELECT 1 FROM users WHERE id = ?3 AND status = 'active') other_active,
-    (SELECT 1 FROM users WHERE id = ?3 AND account_type = 'host') other_host`, a, b, other);
-  if (q.other_host) return false;
-  if (q.con || q.bff || q.unl || q.app) return true;
-  return !!(q.other_active && can(c, c.user, "dm_anyone"));
-}
-var TOPICS = {
-  difficult_client: { label: "Difficult or abusive client", re: /(yell|shout|rude|abusive|toxic|angry|scream|insult)\w*.{0,30}(client|boss)|(client|boss).{0,30}(yell|shout|rude|abusive|toxic|scream|insult)/i },
-  unpaid: { label: "Unpaid or late payment", re: /(not|never|haven'?t|hasn'?t|didn'?t)( been| get| got)? paid|unpaid|late payment|withh[eo]ld|still waiting for (my )?(pay|salary|payment)/i },
-  burnout: { label: "Burnout & exhaustion", re: /burn(ed|t)? ?out|exhausted|so tired|can'?t anymore|drained|pagod/i },
-  sleep: { label: "Night-shift sleep problems", re: /can'?t sleep|insomnia|no sleep|sleep schedule|puyat|body clock/i },
-  first_client: { label: "Landing my first client", re: /first client|no clients? yet|can'?t get hired|rejected again|no (job|work) yet/i },
-  scammed: { label: "Got scammed", re: /(got|been|was) scammed|scammer|fake (job|client|agency)|lost (my )?money/i },
-  termination: { label: "Lost a client / terminated", re: /(got |was )?(fired|terminated|let go|laid off)|contract ended|lost (my |a )?client/i },
-  imposter: { label: "Imposter syndrome", re: /imposter|not good enough|feel like a fraud|doubt myself/i },
-  rates: { label: "Raising my rates", re: /raise (my )?rates?|underpaid|negotiat|lowball/i },
-  isolation: { label: "Loneliness & isolation", re: /lonely|so alone|isolated|no one to talk|walang kausap/i },
-  balance: { label: "Family & work balance", re: /\b(kids|family|anak)\b.{0,40}(work|shift|client)|work.?life balance/i }
-};
-var detectTopics = (text) => Object.entries(TOPICS).filter(([, t]) => t.re.test(text)).map(([id]) => id);
-async function autoMatch(c, user, topic, mode) {
-  const made = [];
-  const exists = (a, b) => c.db.first("SELECT 1 FROM bff_matches WHERE topic = ? AND ((a = ? AND b = ?) OR (a = ? AND b = ?))", topic, a, b, b, a);
-  const pick2 = (m) => c.db.first(`SELECT s.user_id, u.name FROM struggles s JOIN users u ON u.id = s.user_id
-    WHERE s.topic = ? AND s.mode = ? AND s.active = 1 AND s.user_id <> ? AND u.status = 'active'
-      AND NOT EXISTS (SELECT 1 FROM bff_matches x WHERE x.topic = s.topic AND ((x.a = s.user_id AND x.b = ?) OR (x.b = s.user_id AND x.a = ?)))
-    ORDER BY (u.hub = ?) DESC, u.va_rank DESC, (SELECT COUNT(*) FROM bff_matches y WHERE y.b = s.user_id AND y.status = 'active') ASC, s.ts ASC LIMIT 1`, topic, m, user.id, user.id, user.id, user.hub || "");
-  const label = TOPICS[topic].label;
-  const link = async (a, b, kind, otherName, selfName) => {
-    if (await exists(a, b)) return;
-    await c.db.insert("bff_matches", { ts: now(), a, b, topic, kind, status: "active" });
-    const ch = encodeURIComponent(dmId(a, b));
-    const msg = kind === "mentor" ? `found someone who has been through "${label}"` : `found someone going through "${label}" too`;
-    await c.db.insert("notifications", { ts: now(), user_id: a, type: "bff", text: `Circle BFF ${msg}: ${kind === "mentor" ? otherName : otherName}. Say hi \u{1F49B}`, link: "/messages.html#" + ch, read: 0 });
-    await c.db.insert("notifications", { ts: now(), user_id: b, type: "bff", text: `Circle BFF: ${selfName} ${kind === "mentor" ? "is going through" : "is also going through"} "${label}". You can help each other \u{1F49B}`, link: "/messages.html#" + ch, read: 0 });
-    made.push({ with: otherName, kind });
-  };
-  if (mode === "going_through") {
-    const helper = await pick2("been_through");
-    if (helper) await link(user.id, helper.user_id, "mentor", helper.name, user.name);
-    const peer = await pick2("going_through");
-    if (peer) await link(user.id, peer.user_id, "peer", peer.name, user.name);
-  } else {
-    const seeker = await c.db.first(`SELECT s.user_id, u.name FROM struggles s JOIN users u ON u.id = s.user_id WHERE s.topic = ? AND s.mode = 'going_through' AND s.active = 1 AND s.user_id <> ? AND u.status = 'active'
-      AND NOT EXISTS (SELECT 1 FROM bff_matches x WHERE x.topic = s.topic AND x.a = s.user_id AND x.kind = 'mentor') ORDER BY s.ts ASC LIMIT 1`, topic, user.id);
-    if (seeker) await link(seeker.user_id, user.id, "mentor", user.name, seeker.name);
-  }
-  return made;
-}
-async function courseProgress(c, userId, courseId) {
-  return c.db.first(`SELECT (SELECT COUNT(*) FROM lessons WHERE course_id = ?1) total,
-    (SELECT COUNT(*) FROM lesson_progress WHERE user_id = ?2 AND course_id = ?1 AND passed = 1) passed`, courseId, userId);
-}
-var canAuthor = (c, u) => can(c, u, "create_courses");
-function cleanSlides(x) {
-  return (Array.isArray(x) ? x : []).slice(0, 40).map((s) => ({ title: clean(s.title, 120), body: clean(s.body, 2e3).replace(/\\n/g, "\n") })).filter((s) => s.title || s.body);
-}
-function cleanQuiz(x) {
-  return (Array.isArray(x) ? x : []).slice(0, 30).map((q) => {
-    const choices = (Array.isArray(q.choices) ? q.choices : []).map((ch) => clean(ch, 200)).filter(Boolean).slice(0, 6);
-    return { q: clean(q.q, 300), choices, answer: Math.max(0, Math.min(choices.length - 1, Number(q.answer) || 0)), explain: clean(q.explain, 400) };
-  }).filter((q) => q.q && q.choices.length >= 2);
-}
-var SOCIAL_ROUTES = {
-  // ───────── Feed ─────────
-  async "GET feed"(c) {
-    const u = needActive(c);
-    const q = c.query;
-    const before = Number(q.before) || now() + 1;
-    const filters = [];
-    const args = [before];
-    if (q.hub) {
-      filters.push("p.hub = ?");
-      args.push(clean(q.hub, 40));
-    }
-    if (q.tag) {
-      filters.push("instr(' ' || p.tags || ' ', ' ' || ? || ' ') > 0");
-      args.push(clean(q.tag, 40).toLowerCase().replace(/^#/, ""));
-    }
-    if (q.user) {
-      filters.push("p.user_id = ?");
-      args.push(clean(q.user, 60));
-    }
-    if (q.kind) {
-      filters.push("p.kind = ?");
-      args.push(clean(q.kind, 20));
-    }
-    const rows = await c.db.all(`SELECT p.*, ${authorSql}, r.type AS my_reaction FROM posts p JOIN users u ON u.id = p.user_id
-      LEFT JOIN reactions r ON r.post_id = p.id AND r.user_id = ? WHERE p.removed = 0 AND p.ts < ? ${filters.map((f) => "AND " + f).join(" ")}
-      ORDER BY p.ts DESC LIMIT 20`, u.id, ...args);
-    const boosted = !q.before && !q.user && !q.tag ? await c.db.all(`SELECT p.*, ${authorSql}, r.type AS my_reaction FROM posts p JOIN users u ON u.id = p.user_id
-      LEFT JOIN reactions r ON r.post_id = p.id AND r.user_id = ? WHERE p.removed = 0 AND p.boosted_until > ? ORDER BY random() LIMIT 1`, u.id, now()) : [];
-    const map = (p) => ({
-      id: p.id,
-      ts: p.ts,
-      kind: p.kind,
-      text: p.text,
-      hub: p.hub,
-      tags: p.tags ? p.tags.split(" ") : [],
-      reactions: p.reactions,
-      comments: p.comments,
-      boosted: p.boosted_until > now(),
-      my_reaction: p.my_reaction || null,
-      mine: p.user_id === u.id,
-      author: author(p, c)
-    });
-    return { boosted: boosted.map(map), posts: rows.filter((p) => !boosted.some((b) => b.id === p.id)).map(map), next: rows.length === 20 ? rows[rows.length - 1].ts : null };
-  },
-  async "POST feed/post"(c) {
-    const u = needPriv(c, "post_feed");
-    await rate(c, "post:" + u.id, 20, 3600);
-    if (u.muted_until > now()) fail("You are muted for 24 hours after a safety flag.", 403);
-    const kind = ["post", "win", "question", "struggle", "tip"].includes(c.body.kind) ? c.body.kind : "post";
-    const text = cleanText(c.body.text, 3e3).replace(/\\n/g, "\n");
-    if (text.length < 2) fail("Write something first.");
-    const s = await screenText(c, u, text);
-    const tags = [...new Set((s.text.match(/#[\p{L}\p{N}_]{2,30}/gu) || []).map((t) => t.slice(1).toLowerCase()))].slice(0, 8).join(" ");
-    const p = await c.db.insert("posts", { ts: now(), user_id: u.id, kind, text: s.text, hub: clean(c.body.hub, 40), tags, reactions: 0, comments: 0, boosted_until: 0, removed: 0 });
-    const topics = detectTopics(text);
-    return { id: p.id, flagged: s.flagged, action: s.action, bff_suggest: topics.map((t) => ({ id: t, label: TOPICS[t].label })) };
-  },
-  async "POST feed/react"(c) {
-    const u = needActive(c);
-    const p = await c.db.first("SELECT id, user_id FROM posts WHERE id = ? AND removed = 0", c.body.post_id) || fail("Post not found", 404);
-    const type = ["glow", "hug", "haha", "wow", "salute"].includes(c.body.type) ? c.body.type : "glow";
-    const had = await c.db.first("SELECT type FROM reactions WHERE post_id = ? AND user_id = ?", p.id, u.id);
-    if (had && had.type === type) {
-      await c.db.batch([c.db.stmt("DELETE FROM reactions WHERE post_id = ? AND user_id = ?", p.id, u.id), c.db.stmt("UPDATE posts SET reactions = reactions - 1 WHERE id = ?", p.id)]);
-      return { my_reaction: null, reactions: (await c.db.first("SELECT reactions FROM posts WHERE id = ?", p.id)).reactions };
-    }
-    if (had) await c.db.run("UPDATE reactions SET type = ?, ts = ? WHERE post_id = ? AND user_id = ?", type, now(), p.id, u.id);
-    else {
-      await c.db.batch([c.db.insertStmt("reactions", { post_id: p.id, user_id: u.id, type, ts: now() }), c.db.stmt("UPDATE posts SET reactions = reactions + 1 WHERE id = ?", p.id)]);
-      await notify(c, p.user_id, "reaction", `${u.name} reacted to your post`, "/feed.html#" + p.id);
-    }
-    return { my_reaction: type, reactions: (await c.db.first("SELECT reactions FROM posts WHERE id = ?", p.id)).reactions };
-  },
-  async "GET feed/comments"(c) {
-    needActive(c);
-    const rows = await c.db.all(`SELECT cm.id, cm.ts, cm.text, ${authorSql} FROM comments cm JOIN users u ON u.id = cm.user_id WHERE cm.post_id = ? ORDER BY cm.ts LIMIT 200`, clean(c.query.post_id, 60));
-    return { comments: rows.map((r) => ({ id: r.id, ts: r.ts, text: r.text, author: author(r, c) })) };
-  },
-  async "POST feed/comment"(c) {
-    const u = needPriv(c, "post_feed");
-    await rate(c, "cmt:" + u.id, 60, 3600);
-    if (u.muted_until > now()) fail("You are muted for 24 hours after a safety flag.", 403);
-    const p = await c.db.first("SELECT id, user_id FROM posts WHERE id = ? AND removed = 0", c.body.post_id) || fail("Post not found", 404);
-    const text = cleanText(c.body.text, 1200);
-    if (!text) fail("Write a comment first.");
-    const s = await screenText(c, u, text);
-    await c.db.batch([c.db.insertStmt("comments", { id: uid(), post_id: p.id, ts: now(), user_id: u.id, text: s.text }), c.db.stmt("UPDATE posts SET comments = comments + 1 WHERE id = ?", p.id)]);
-    await notify(c, p.user_id, "comment", `${u.name} commented: "${s.text.slice(0, 80)}"`, "/feed.html#" + p.id);
-    return { ok: true, flagged: s.flagged };
-  },
-  async "POST feed/remove"(c) {
-    const u = needActive(c);
-    const p = await c.db.first("SELECT * FROM posts WHERE id = ?", c.body.id) || fail("Post not found", 404);
-    if (p.user_id !== u.id && !STAFF.includes(u.role)) fail("Not your post.", 403);
-    await c.db.update("posts", p.id, { removed: 1 });
-    if (p.user_id !== u.id) await audit(c, "post_remove", p.id, p.text.slice(0, 120));
-    return { ok: true };
-  },
-  async "POST feed/boost"(c) {
-    const u = needActive(c);
-    const p = await c.db.first("SELECT * FROM posts WHERE id = ? AND user_id = ? AND removed = 0", c.body.post_id, u.id) || fail("You can only boost your own posts.", 404);
-    if (!cfgNum(c, "boost_fee_php") && await c.db.first("SELECT 1 FROM posts WHERE user_id = ? AND removed = 0 AND boosted_until > ?", u.id, now())) fail("You already have a boosted post. You can boost another when its 7 days are over.", 409);
-    return checkout(c, { ref_type: "boost", ref_id: p.id, amount: cfgNum(c, "boost_fee_php"), description: "Boost a post for 7 days", back: "/feed.html" });
-  },
-  // ───────── Profiles & connections ─────────
-  async "GET profile"(c) {
-    const me = needActive(c);
-    const id = clean(c.query.id, 60) || me.id;
-    const u = await c.db.first("SELECT * FROM users WHERE id = ? AND status IN ('active','kyc_review')", id) || fail("Member not found", 404);
-    const con = await c.db.first("SELECT * FROM connections WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", me.id, id, id, me.id);
-    const counts = await c.db.first(`SELECT (SELECT COUNT(*) FROM posts WHERE user_id = ?1 AND removed = 0) posts,
-      (SELECT COUNT(*) FROM connections WHERE status = 'accepted' AND (a = ?1 OR b = ?1)) connections`, id);
-    const certs = await c.db.all("SELECT ce.ts, co.title FROM certificates ce JOIN courses co ON co.id = ce.course_id WHERE ce.user_id = ? ORDER BY ce.ts DESC", id);
-    return {
-      profile: { ...cardUser(u), rank_name: rankName(c, u.va_rank, u.account_type, u.role), joined: u.created_at, account_type: u.account_type, host: u.account_type === "host", ambassador: (u.ambassador_until || 0) > now() },
-      counts,
-      certificates: certs,
-      me: id === me.id,
-      can_dm: id !== me.id && await canDm(c, me.id, id),
-      connection: con ? { status: con.status, outgoing: con.a === me.id } : null
-    };
-  },
-  async "POST profile/headline"(c) {
-    const u = need(c);
-    await c.db.update("users", u.id, { headline: clean(c.body.headline, 120) });
-    return { ok: true };
-  },
-  async "POST connect/request"(c) {
-    const u = needActive(c);
-    await rate(c, "con:" + u.id, 50, 86400);
-    const other = await c.db.first("SELECT id, name FROM users WHERE id = ? AND status = 'active'", c.body.user_id) || fail("Member not found", 404);
-    if (other.id === u.id) fail("That's you \u{1F642}");
-    if (await c.db.first("SELECT 1 FROM users WHERE id = ? AND account_type = 'host'", other.id)) fail("Circle Hosts are AI helpers, so they can't connect. Connect with the VAs who reply to them!");
-    const back = await c.db.first("SELECT status FROM connections WHERE a = ? AND b = ?", other.id, u.id);
-    if (back) {
-      await c.db.run("UPDATE connections SET status = 'accepted', ts = ? WHERE a = ? AND b = ?", now(), other.id, u.id);
-      await notify(c, other.id, "connect", `${u.name} accepted your connection`, "/profile.html?id=" + u.id);
-      return { status: "accepted" };
-    }
-    const r = await c.db.run("INSERT OR IGNORE INTO connections (a, b, status, ts) VALUES (?, ?, 'pending', ?)", u.id, other.id, now());
-    if (r.meta.changes) await notify(c, other.id, "connect", `${u.name} wants to connect`, "/connections.html");
-    return { status: "pending" };
-  },
-  async "POST connect/respond"(c) {
-    const u = needActive(c);
-    const req = await c.db.first("SELECT * FROM connections WHERE a = ? AND b = ? AND status = 'pending'", c.body.user_id, u.id) || fail("Request not found", 404);
-    if (c.body.accept) {
-      await c.db.run("UPDATE connections SET status = 'accepted', ts = ? WHERE a = ? AND b = ?", now(), req.a, u.id);
-      await notify(c, req.a, "connect", `${u.name} accepted your connection`, "/profile.html?id=" + u.id);
-    } else await c.db.run("DELETE FROM connections WHERE a = ? AND b = ?", req.a, u.id);
-    return { ok: true };
-  },
-  async "POST connect/remove"(c) {
-    const u = needActive(c);
-    await c.db.run("DELETE FROM connections WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", u.id, c.body.user_id, c.body.user_id, u.id);
-    return { ok: true };
-  },
-  async "GET connect/list"(c) {
-    const u = needActive(c);
-    const sel = `u.id, u.name, u.account_type, u.role, u.supporter_until, u.hub, u.tier, u.va_rank, u.headline, u.pro_until, u.skills, u.bio, u.rate, u.sim_score, u.badges, u.region, u.years_experience`;
-    const connections = await c.db.all(`SELECT ${sel} FROM connections x JOIN users u ON u.id = CASE WHEN x.a = ?1 THEN x.b ELSE x.a END WHERE x.status = 'accepted' AND (x.a = ?1 OR x.b = ?1) ORDER BY u.name`, u.id);
-    const incoming = await c.db.all(`SELECT ${sel} FROM connections x JOIN users u ON u.id = x.a WHERE x.b = ? AND x.status = 'pending' ORDER BY x.ts DESC`, u.id);
-    const suggestions = await c.db.all(`SELECT ${sel} FROM users u WHERE u.status = 'active' AND u.account_type <> 'host' AND u.id <> ?1
-      AND NOT EXISTS (SELECT 1 FROM connections x WHERE (x.a = ?1 AND x.b = u.id) OR (x.b = ?1 AND x.a = u.id))
-      ORDER BY (u.hub = ?2) DESC, (u.tier = ?3) DESC, u.va_rank DESC, u.last_seen DESC LIMIT 8`, u.id, u.hub || "", u.tier || "");
-    const card = (x) => ({ ...cardUser(x), rank_name: rankName(c, x.va_rank, x.account_type, x.role) });
-    return { connections: connections.map(card), incoming: incoming.map(card), suggestions: suggestions.map(card) };
-  },
-  // ───────── Notifications ─────────
-  async "GET notifications"(c) {
-    const u = need(c);
-    const list = await c.db.all("SELECT id, ts, type, text, link, read FROM notifications WHERE user_id = ? ORDER BY ts DESC LIMIT 40", u.id);
-    const unread = (await c.db.first("SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND read = 0", u.id)).n;
-    return { notifications: list, unread };
-  },
-  async "POST notifications/read"(c) {
-    const u = need(c);
-    await c.db.run("UPDATE notifications SET read = 1 WHERE user_id = ? AND read = 0", u.id);
-    return { ok: true };
-  },
-  // ───────── Direct messages ─────────
-  async "GET dm/list"(c) {
-    const u = needActive(c);
-    const others = await c.db.all(`SELECT DISTINCT other, why FROM (
-        SELECT CASE WHEN a = ?1 THEN b ELSE a END other, 'connection' why FROM connections WHERE status = 'accepted' AND (a = ?1 OR b = ?1)
-        UNION ALL SELECT CASE WHEN a = ?1 THEN b ELSE a END, 'bff' FROM bff_matches WHERE status = 'active' AND (a = ?1 OR b = ?1)
-        UNION ALL SELECT CASE WHEN client_id = ?1 THEN va_id ELSE client_id END, 'client' FROM matches_and_unlocks WHERE status = 'unlocked' AND (client_id = ?1 OR va_id = ?1)
-        UNION ALL SELECT CASE WHEN ja.user_id = ?1 THEN j.posted_by ELSE ja.user_id END, 'job' FROM job_applications ja JOIN jobs j ON j.id = ja.job_id WHERE ja.user_id = ?1 OR j.posted_by = ?1
-        UNION ALL SELECT CASE WHEN substr(channel, 4, 36) = ?1 THEN substr(channel, 41) ELSE substr(channel, 4, 36) END, 'chat' FROM messages WHERE channel LIKE 'dm:%' AND instr(channel, ?1) > 0
-      ) WHERE other IS NOT NULL AND other <> ''`, u.id);
-    const seen = /* @__PURE__ */ new Map();
-    for (const o of others) if (!seen.has(o.other)) seen.set(o.other, o.why);
-    const out = [];
-    for (const [other, why] of seen) {
-      const p = await c.db.first("SELECT id, name, va_rank, account_type, role FROM users WHERE id = ?", other);
-      if (!p) continue;
-      const ch = dmId(u.id, other);
-      const last = await c.db.first("SELECT ts, text, user_id FROM messages WHERE channel = ? ORDER BY ts DESC LIMIT 1", ch);
-      out.push({ channel: ch, user: { id: p.id, name: p.name, rank_name: rankName(c, p.va_rank, p.account_type, p.role) }, why, last: last ? { ts: last.ts, text: last.text.slice(0, 90), mine: last.user_id === u.id } : null });
-    }
-    out.sort((x, y) => (y.last?.ts || 0) - (x.last?.ts || 0));
-    return { conversations: out };
-  },
-  async "POST dm/open"(c) {
-    const u = needActive(c);
-    const other = clean(c.body.user_id, 60);
-    if (!await canDm(c, u.id, other)) fail("Connect first to send a message.", 403);
-    return { channel: dmId(u.id, other) };
-  },
-  // ───────── Circle BFF ─────────
-  async "GET bff/me"(c) {
-    const u = needActive(c);
-    const mine = await c.db.all("SELECT topic, mode, note, active FROM struggles WHERE user_id = ? AND active = 1", u.id);
-    const matches = await c.db.all(`SELECT m.*, u.name, u.va_rank, u.account_type, u.role FROM bff_matches m JOIN users u ON u.id = CASE WHEN m.a = ?1 THEN m.b ELSE m.a END
-      WHERE (m.a = ?1 OR m.b = ?1) AND m.status = 'active' ORDER BY m.ts DESC`, u.id);
-    const counts = await c.db.all("SELECT topic, mode, COUNT(*) n FROM struggles WHERE active = 1 GROUP BY topic, mode");
-    return {
-      topics: Object.entries(TOPICS).map(([id, t]) => ({ id, label: t.label, going: counts.find((x) => x.topic === id && x.mode === "going_through")?.n || 0, been: counts.find((x) => x.topic === id && x.mode === "been_through")?.n || 0 })),
-      mine,
-      matches: matches.map((m) => ({ id: m.id, topic: m.topic, label: TOPICS[m.topic]?.label || m.topic, kind: m.kind, role: m.a === u.id ? "seeker" : "helper", with: { id: m.a === u.id ? m.b : m.a, name: m.name, rank_name: rankName(c, m.va_rank, m.account_type, m.role) }, channel: dmId(m.a, m.b) }))
-    };
-  },
-  async "POST bff/set"(c) {
-    const u = needActive(c);
-    const topic = Object.prototype.hasOwnProperty.call(TOPICS, c.body.topic || "") ? c.body.topic : fail("Pick a topic.");
-    const mode = c.body.mode === "been_through" ? "been_through" : "going_through";
-    if (c.body.on === false) {
-      await c.db.run("UPDATE struggles SET active = 0 WHERE user_id = ? AND topic = ? AND mode = ?", u.id, topic, mode);
-      return { ok: true };
-    }
-    await c.db.run(`INSERT INTO struggles (id, user_id, topic, mode, note, ts, active) VALUES (?,?,?,?,?,?,1)
-      ON CONFLICT(user_id, topic, mode) DO UPDATE SET active = 1, note = excluded.note, ts = excluded.ts`, uid(), u.id, topic, mode, clean(c.body.note, 300), now());
-    const matched = await autoMatch(c, u, topic, mode);
-    return { ok: true, matched };
-  },
-  async "POST bff/end"(c) {
-    const u = needActive(c);
-    await c.db.run("UPDATE bff_matches SET status = 'ended' WHERE id = ? AND (a = ? OR b = ?)", c.body.id, u.id, u.id);
-    return { ok: true };
-  },
-  // ───────── Learning ─────────
-  async "GET learn/courses"(c) {
-    const u = needActive(c);
-    const rows = await c.db.all(`SELECT co.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = co.id) lessons,
-      (SELECT COUNT(*) FROM lesson_progress p WHERE p.course_id = co.id AND p.user_id = ? AND p.passed = 1) passed,
-      (SELECT 1 FROM certificates ce WHERE ce.course_id = co.id AND ce.user_id = ?) certified
-      FROM courses co WHERE co.status = 'published' ORDER BY co.sort, co.created_at`, u.id, u.id);
-    return { courses: rows.map((r) => ({ id: r.id, title: r.title, summary: r.summary, level: r.level, pro: !!r.pro, locked: !!r.pro && !isPro(c, u), lessons: r.lessons, passed: r.passed, certified: !!r.certified })), pro: isPro(c, u) };
-  },
-  async "GET learn/course"(c) {
-    const u = needActive(c);
-    const co = await c.db.first("SELECT * FROM courses WHERE id = ?", clean(c.query.id, 60)) || fail("Course not found", 404);
-    if (co.status !== "published" && !canAuthor(c, u)) fail("Course not found", 404);
-    const lessons = await c.db.all(`SELECT l.id, l.title, l.position, l.simulator, p.score, p.passed FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id = l.id AND p.user_id = ?
-      WHERE l.course_id = ? ORDER BY l.position`, u.id, co.id);
-    return { course: { id: co.id, title: co.title, summary: co.summary, level: co.level, pro: !!co.pro, locked: !!co.pro && !isPro(c, u) }, lessons: lessons.map((l) => ({ ...l, passed: !!l.passed })) };
-  },
-  async "GET learn/lesson"(c) {
-    const u = needActive(c);
-    const l = await c.db.first("SELECT l.*, co.pro, co.status FROM lessons l JOIN courses co ON co.id = l.course_id WHERE l.id = ?", clean(c.query.id, 80)) || fail("Lesson not found", 404);
-    if (l.status !== "published" && !canAuthor(c, u)) fail("Lesson not found", 404);
-    if (l.pro && !isPro(c, u) && !canAuthor(c, u)) fail("This training material is part of Tier 2 \xB7 Circle Pro. Upgrade on the Membership page to unlock it.", 402);
-    return { lesson: {
-      id: l.id,
-      course_id: l.course_id,
-      title: l.title,
-      slides: pj(l.slides, []),
-      simulator: l.simulator,
-      pass_pct: l.pass_pct,
-      quiz: pj(l.quiz, []).map(({ q, choices }) => ({ q, choices }))
-    } };
-  },
-  async "POST learn/submit"(c) {
-    const u = needActive(c);
-    await rate(c, "quiz:" + u.id, 60, 3600);
-    const l = await c.db.first("SELECT l.*, co.title AS course_title, co.pro FROM lessons l JOIN courses co ON co.id = l.course_id WHERE l.id = ?", clean(c.body.lesson_id, 80)) || fail("Lesson not found", 404);
-    if (l.pro && !isPro(c, u) && !canAuthor(c, u)) fail("This training material is part of Tier 2 \xB7 Circle Pro.", 402);
-    const quiz = pj(l.quiz, []);
-    const answers = Array.isArray(c.body.answers) ? c.body.answers : [];
-    const results = quiz.map((q, i) => ({ correct: Number(answers[i]) === q.answer, answer: q.answer, explain: q.explain }));
-    const score = quiz.length ? Math.round(100 * results.filter((r) => r.correct).length / quiz.length) : 100;
-    const passed = score >= l.pass_pct;
-    const prev = await c.db.first("SELECT score, passed FROM lesson_progress WHERE user_id = ? AND lesson_id = ?", u.id, l.id);
-    if (!prev || score > prev.score) await c.db.run("INSERT OR REPLACE INTO lesson_progress (user_id, lesson_id, course_id, score, passed, ts) VALUES (?,?,?,?,?,?)", u.id, l.id, l.course_id, score, passed || prev?.passed ? 1 : 0, now());
-    let certificate = null;
-    const pr = await courseProgress(c, u.id, l.course_id);
-    if (pr.total && pr.passed === pr.total) {
-      const r = await c.db.run("INSERT OR IGNORE INTO certificates (id, user_id, course_id, ts) VALUES (?,?,?,?)", uid(), u.id, l.course_id, now());
-      if (r.meta.changes) {
-        await addBadge(c, u.id, "Certified: " + l.course_title);
-        await c.db.insert("notifications", { ts: now(), user_id: u.id, type: "certificate", text: `\u{1F393} You earned your certificate for "${l.course_title}"`, link: "/learn.html#course=" + l.course_id, read: 0 });
-      }
-      certificate = (await c.db.first("SELECT id FROM certificates WHERE user_id = ? AND course_id = ?", u.id, l.course_id)).id;
-    }
-    return { score, passed, pass_pct: l.pass_pct, results, certificate, progress: pr };
-  },
-  async "POST learn/simulator"(c) {
-    const u = needActive(c);
-    await rate(c, "simx:" + u.id, 60, 3600);
-    const sim = ["inbox", "calendar", "dataentry"].includes(c.body.sim) ? c.body.sim : fail("Unknown simulator");
-    const score = Math.max(0, Math.min(100, Math.round(Number(c.body.score) || 0)));
-    await c.db.insert("simulations", { ts: now(), user_id: u.id, scenario: "sim:" + sim, transcript: clean(c.body.detail, 2e3), score_comm: null, score_tech: score, score_crisis: null, overall: score, feedback: "" });
-    const avg = Math.round((await c.db.first("SELECT AVG(overall) a FROM simulations WHERE user_id = ?", u.id)).a);
-    await c.db.update("users", u.id, { sim_score: avg });
-    const badge = { inbox: "Inbox Triage Pro", calendar: "Time-Zone Wizard", dataentry: "Data Accuracy Pro" }[sim];
-    if (score >= 85) await addBadge(c, u.id, badge);
-    return { score, average: avg, badge: score >= 85 ? badge : null };
-  },
-  async "GET learn/certificate"(c) {
-    need(c);
-    const r = await c.db.first("SELECT ce.*, co.title, u.name FROM certificates ce JOIN courses co ON co.id = ce.course_id JOIN users u ON u.id = ce.user_id WHERE ce.id = ?", clean(c.query.id, 60)) || fail("Certificate not found", 404);
-    return { certificate: { id: r.id, name: r.name, course: r.title, ts: r.ts } };
-  },
-  // ───────── CMS (Senior VA rank or staff) ─────────
-  async "GET cms/courses"(c) {
-    const u = needActive(c);
-    if (!canAuthor(c, u)) fail("Course authoring unlocks at Senior VA rank.", 403);
-    const rows = await c.db.all(`SELECT co.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = co.id) lessons FROM courses co
-      WHERE ? OR co.author_id = ? ORDER BY co.sort, co.created_at`, STAFF.includes(u.role) ? 1 : 0, u.id);
-    return { courses: rows.map((r) => ({ ...r, pro: !!r.pro })) };
-  },
-  async "GET cms/lessons"(c) {
-    const u = needActive(c);
-    if (!canAuthor(c, u)) fail("Not allowed", 403);
-    return { lessons: (await c.db.all("SELECT * FROM lessons WHERE course_id = ? ORDER BY position", clean(c.query.course_id, 60))).map((l) => ({ ...l, slides: pj(l.slides, []), quiz: pj(l.quiz, []) })) };
-  },
-  async "POST cms/course"(c) {
-    const u = needActive(c);
-    if (!canAuthor(c, u)) fail("Not allowed", 403);
-    const b = c.body;
-    const title = clean(b.title, 140);
-    if (title.length < 3) fail("Add a course title.");
-    const row2 = {
-      title,
-      summary: clean(b.summary, 400),
-      level: ["Beginner", "Intermediate", "Advanced"].includes(b.level) ? b.level : "Beginner",
-      pro: !!b.pro,
-      status: b.status === "published" && STAFF.includes(u.role) ? "published" : b.status === "published" ? "review" : "draft",
-      sort: Number(b.sort) || 50
-    };
-    if (b.id) {
-      const co = await c.db.first("SELECT author_id FROM courses WHERE id = ?", b.id) || fail("Not found", 404);
-      if (co.author_id !== u.id && !STAFF.includes(u.role)) fail("Not your course.", 403);
-      await c.db.update("courses", b.id, row2);
-      return { id: b.id, status: row2.status };
-    }
-    return { id: (await c.db.insert("courses", { ...row2, author_id: u.id, created_at: now() })).id, status: row2.status };
-  },
-  async "POST cms/lesson"(c) {
-    const u = needActive(c);
-    if (!canAuthor(c, u)) fail("Not allowed", 403);
-    const b = c.body;
-    const co = await c.db.first("SELECT author_id FROM courses WHERE id = ?", b.course_id) || fail("Course not found", 404);
-    if (co.author_id !== u.id && !STAFF.includes(u.role)) fail("Not your course.", 403);
-    const row2 = {
-      course_id: b.course_id,
-      title: clean(b.title, 140) || "Untitled lesson",
-      position: Number(b.position) || 1,
-      slides: cleanSlides(b.slides),
-      quiz: cleanQuiz(b.quiz),
-      pass_pct: Math.max(0, Math.min(100, Number(b.pass_pct) || 70)),
-      simulator: ["inbox", "calendar", "dataentry"].includes(b.simulator) ? b.simulator : ""
-    };
-    if (b.id) {
-      await c.db.update("lessons", b.id, row2);
-      return { id: b.id };
-    }
-    return { id: (await c.db.insert("lessons", row2)).id };
-  },
-  async "POST cms/lesson/delete"(c) {
-    const u = needActive(c);
-    if (!canAuthor(c, u)) fail("Not allowed", 403);
-    const l = await c.db.first("SELECT l.id, co.author_id FROM lessons l JOIN courses co ON co.id = l.course_id WHERE l.id = ?", c.body.id) || fail("Not found", 404);
-    if (l.author_id !== u.id && !STAFF.includes(u.role)) fail("Not your course.", 403);
-    await c.db.batch([c.db.stmt("DELETE FROM lessons WHERE id = ?", l.id), c.db.stmt("DELETE FROM lesson_progress WHERE lesson_id = ?", l.id)]);
-    return { ok: true };
-  },
-  // ───────── Tier 2 · Circle Pro ─────────
-  async "GET pro/status"(c) {
-    const u = need(c);
-    return { pro: isPro(c, u), pro_until: u.pro_until || 0, price_php: cfgNum(c, "pro_price_php"), free_ai_sims_per_day: cfgNum(c, "free_ai_sims_per_day") };
-  },
-  async "POST pro/subscribe"(c) {
-    needActive(c);
-    return checkout(c, { ref_type: "pro", ref_id: c.user.id, amount: cfgNum(c, "pro_price_php"), description: "Tier 2 \xB7 Circle Pro membership (30 days)", back: "/pro.html?for=pro" });
-  },
-  // ───────── Direct job posts (VAs always apply free) ─────────
-  async "POST jobs/create"(c) {
-    const u = needActive(c, ["client", "recruiter", ...STAFF]);
-    const b = c.body;
-    const title = clean(b.title, 140);
-    if (title.length < 4) fail("Add a job title.");
-    const description = cleanText(b.description, 4e3).replace(/\\n/g, "\n");
-    if (description.length < 40) fail("Describe the role (40+ characters).");
-    const scan = heuristicScan([title, b.rate, description].join(" "));
-    if (scan.rating === "danger") {
-      fail("This post looks like a scam pattern (" + scan.flags.join(", ") + "). Legit jobs never ask VAs to pay, use crypto, or move to Telegram.");
-    }
-    if (!cfgNum(c, "job_post_fee_php")) await rate(c, "freejob:" + u.id, 10, 86400);
-    const id = uid();
-    await c.db.insert("jobs", {
-      id,
-      source_id: "direct",
-      source_url: "",
-      title,
-      company: clean(b.company, 120),
-      location: clean(b.location, 120) || "Remote",
-      rate: clean(b.rate, 80),
-      tags: clean(b.tags, 300),
-      posted_at: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
-      ingested_at: now(),
-      safety_rating: "safe",
-      safety_flags: "[]",
-      hash: "direct:" + id,
-      posted_by: u.id,
-      status: "pending_payment",
-      description
-    });
-    return checkout(c, { ref_type: "job_post", ref_id: id, amount: cfgNum(c, "job_post_fee_php"), description: "Job post (30 days): " + title, back: "/jobs.html" });
-  },
-  async "GET jobs/board"(c) {
-    const u = needActive(c);
-    const q = clean(c.query.q, 60);
-    const rows = await c.db.all(`SELECT j.*, (SELECT 1 FROM job_applications a WHERE a.job_id = j.id AND a.user_id = ?) applied,
-      (SELECT COUNT(*) FROM job_applications a WHERE a.job_id = j.id) applicants FROM jobs j
-      WHERE j.status = 'live' AND (? = '' OR instr(lower(j.title || ' ' || ifnull(j.company,'') || ' ' || ifnull(j.tags,'')), lower(?)) > 0)
-      ORDER BY (j.posted_by IS NOT NULL) DESC, j.ingested_at DESC LIMIT 100`, u.id, q, q);
-    return { jobs: rows.map((j) => ({
-      id: j.id,
-      title: j.title,
-      company: j.company,
-      location: j.location,
-      rate: j.rate,
-      tags: j.tags,
-      description: j.description,
-      url: j.source_url,
-      direct: !!j.posted_by,
-      mine: j.posted_by === u.id,
-      applied: !!j.applied,
-      applicants: j.posted_by === u.id ? j.applicants : void 0,
-      safety: j.safety_rating,
-      flags: pj(j.safety_flags, [])
-    })) };
-  },
-  async "POST jobs/apply"(c) {
-    const u = needPriv(c, "apply_jobs");
-    await rate(c, "apply:" + u.id, 30, 86400);
-    const j = await c.db.first("SELECT * FROM jobs WHERE id = ? AND status = 'live' AND posted_by IS NOT NULL", c.body.job_id) || fail("Job not found", 404);
-    if (j.posted_by === u.id) fail("You can't apply to your own job.");
-    const r = await c.db.run("INSERT OR IGNORE INTO job_applications (id, job_id, user_id, ts, note, status) VALUES (?,?,?,?,?,?)", uid(), j.id, u.id, now(), clean(c.body.note, 1500), "applied");
-    if (!r.meta.changes) fail("You already applied.", 409);
-    await notify(c, j.posted_by, "application", `${u.name} applied to "${j.title}"`, "/jobs.html#mine");
-    return { ok: true };
-  },
-  async "GET jobs/applicants"(c) {
-    const u = needActive(c);
-    const j = await c.db.first("SELECT * FROM jobs WHERE id = ?", clean(c.query.job_id, 60)) || fail("Job not found", 404);
-    if (j.posted_by !== u.id && !STAFF.includes(u.role)) fail("Not your job.", 403);
-    const rows = await c.db.all("SELECT a.ts, a.note, a.status, u.* FROM job_applications a JOIN users u ON u.id = a.user_id WHERE a.job_id = ? ORDER BY (u.pro_until > ?) DESC, u.va_rank DESC, u.sim_score DESC", j.id, now());
-    return { applicants: rows.map((r) => ({ ...cardUser(r), rank_name: rankName(c, r.va_rank, r.account_type, r.role), note: r.note, applied_at: r.ts, channel: dmId(u.id, r.id) })) };
-  },
-  async "GET jobs/mine"(c) {
-    const u = needActive(c);
-    return { jobs: await c.db.all("SELECT j.id, j.title, j.status, j.ingested_at, (SELECT COUNT(*) FROM job_applications a WHERE a.job_id = j.id) applicants FROM jobs j WHERE j.posted_by = ? ORDER BY j.ingested_at DESC", u.id) };
-  }
-};
-async function checkSimAllowance(c, u) {
-  if (!proFree(c) && isPro(c, u) || STAFF.includes(u.role)) return;
-  const start = /* @__PURE__ */ new Date();
-  start.setUTCHours(-8, 0, 0, 0);
-  if (start.getTime() > now()) start.setUTCDate(start.getUTCDate() - 1);
-  const n = (await c.db.first("SELECT COUNT(*) n FROM simulations WHERE user_id = ? AND ts >= ? AND scenario NOT LIKE 'sim:%'", u.id, start.getTime())).n;
-  if (n >= cfgNum(c, "free_ai_sims_per_day")) fail(`You've used today's ${cfgNum(c, "free_ai_sims_per_day")} free AI simulations. Circle Academy simulators and lessons are unlimited${proFree(c) ? ", and your role-plays reset at midnight, Manila time." : ", or go Tier 2 \xB7 Circle Pro for unlimited AI role-play."}`, 402);
-}
-
-// src/membership.js
-var has = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
-var isSupporter = (u) => !!u && (u.supporter_until || 0) > now();
-var canTeach = (c, u) => STAFF.includes(u.role) || isPro(c, u) && can(c, u, "mentor");
-function needTeacher(c) {
-  const u = needActive(c);
-  if (STAFF.includes(u.role)) return u;
-  if (!can(c, u, "mentor")) fail("Teaching unlocks at Proven VA rank. Raise your rank from your dashboard first.", 403);
-  if (!isPro(c, u)) fail("Earning from teaching is a Tier 2 \xB7 Circle Pro feature. Upgrade on the Circle Membership page.", 402);
-  return u;
-}
-var manilaDay = () => new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
-var monthStart = () => {
-  const d = new Date(Date.now() + 8 * 36e5);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - 8 * 36e5;
-};
-var rageTiers = (c) => cfgJson(c, "rage_tiers", []);
-function stripContacts(s) {
-  let out = String(s || "");
-  const re = new RegExp(OFF_PLATFORM.source, "gi");
-  for (let i = 0; i < 5 && re.test(out); i++) {
-    re.lastIndex = 0;
-    out = out.replace(re, " [hidden] ");
-  }
-  return out.replace(/[ \t]{2,}/g, " ").trim();
-}
-var GIG_KINDS = { mentoring: "1:1 mentoring", upskill: "Group upskilling", review: "Resume & portfolio review", mock: "Mock client interview", shadow: "Shadowing session" };
-var TEACHER_OK = `m.status = 'active' AND ((m.pro_until > ?1 AND m.va_rank >= ?2) OR m.role IN ('founder','gm','ea','admin_it','moderator'))`;
-var teacherArgs = (c) => [proCutoff(c), cfgJson(c, "rank_privileges", {}).mentor ?? 2];
-async function freeAllowance(c, u) {
-  const total = cfgNum(c, "rage_free_daily") + (isSupporter(u) ? cfgNum(c, "rage_supporter_bonus") : 0);
-  const used = (await c.db.first("SELECT used FROM rage_free WHERE user_id = ? AND day = ?", u.id, manilaDay()))?.used || 0;
-  return { total, used, left: Math.max(0, total - used) };
-}
-async function releaseCommission(c, bookingId) {
-  await c.db.run("UPDATE transactions_ledger SET status = 'unpaid' WHERE type = 'commission' AND ref_type = 'gig' AND ref_id = ? AND status = 'held'", bookingId);
-}
-async function voidAndRefund(c, bk, why) {
-  await c.db.batch([
-    c.db.stmt("UPDATE transactions_ledger SET status = 'void' WHERE type = 'commission' AND ref_type = 'gig' AND ref_id = ? AND status IN ('held', 'unpaid')", bk.id),
-    c.db.insertStmt("platform_requests", {
-      id: uid(),
-      ts: now(),
-      type: "refund",
-      user_id: bk.mentee_id,
-      name: "Gig refund",
-      email: "",
-      company: "",
-      tier: "gig",
-      budget: String(bk.amount),
-      details: `Refund \u20B1${bk.amount} for booking ${bk.id} ("${bk.gig_title}"): ${why}`,
-      status: "new"
-    })
-  ]);
-}
-var recomputeRating = (c, gigId) => c.db.run(`UPDATE mentor_gigs SET rating_sum = (SELECT IFNULL(SUM(rating), 0) FROM gig_bookings WHERE gig_id = ?1 AND rating IS NOT NULL),
-  rating_count = (SELECT COUNT(rating) FROM gig_bookings WHERE gig_id = ?1) WHERE id = ?1`, gigId);
-var MEMBERSHIP_ROUTES = {
-  // ───────── Membership overview ─────────
-  async "GET membership/status"(c) {
-    const u = need(c);
-    return {
-      tier: isPro(c, u) ? 2 : 1,
-      pro: isPro(c, u),
-      pro_until: u.pro_until || 0,
-      supporter: isSupporter(u),
-      supporter_until: u.supporter_until || 0,
-      support_total: u.support_total || 0,
-      can_teach: canTeach(c, u),
-      rank: u.va_rank || 0,
-      rank_name: rankName(c, u.va_rank, u.account_type, u.role),
-      staff: STAFF.includes(u.role),
-      prices: { pro: cfgNum(c, "pro_price_php"), supporter_min: cfgNum(c, "supporter_min_php"), supporter_days: cfgNum(c, "supporter_days") },
-      gig_mentor_pct: cfgNum(c, "gig_mentor_pct"),
-      free_ai_sims_per_day: cfgNum(c, "free_ai_sims_per_day"),
-      rage: { free_daily: cfgNum(c, "rage_free_daily"), supporter_bonus: cfgNum(c, "rage_supporter_bonus") }
-    };
-  },
-  // ───────── Keep the Circle Glowing ─────────
-  // Giving itself is in donations.js (direct GCash / GoTyme transfer).
-  async "GET support/wall"(c) {
-    const since = monthStart();
-    const month = await c.db.first("SELECT COUNT(DISTINCT user_id) people, IFNULL(SUM(amount), 0) total FROM supporters WHERE ts >= ?", since);
-    const recent = await c.db.all(`SELECT s.id, s.display, CASE WHEN u.status IN ('banned','suspended') THEN '' ELSE s.message END AS message, s.ts
-      FROM supporters s JOIN users u ON u.id = s.user_id WHERE s.ts >= ? AND s.hidden = 0 ORDER BY s.ts DESC LIMIT 80`, since);
-    return {
-      goal: cfgNum(c, "glow_goal_php") || 5e3,
-      month: { people: month.people, total: round2(month.total) },
-      recent: recent.map((r) => ({ id: r.id, display: r.display, message: r.message, day: new Date(r.ts + 8 * 36e5).toISOString().slice(0, 10) })),
-      uses: "Contributions pay for SMS sign-up codes, AI practice, moderation and new free courses."
-    };
-  },
-  async "POST admin/support/hide"(c) {
-    need(c, STAFF);
-    const r = await c.db.run("UPDATE supporters SET hidden = 1 WHERE id = ?", clean(c.body.id, 60));
-    if (!r.meta.changes) fail("Not found", 404);
-    await audit(c, "glow_wall_hide", c.body.id, "");
-    return { ok: true };
-  },
-  // ───────── Circle Rage Room tiers ─────────
-  // Throws are only deducted when they are actually thrown (POST rage/spend, batched by the browser), so nothing is lost on refresh or tier switch.
-  async "GET rage/status"(c) {
-    const u = need(c);
-    const owned = Object.fromEntries((await c.db.all("SELECT tier, throws FROM rage_wallet WHERE user_id = ?", u.id)).map((r) => [r.tier, r.throws]));
-    const free = await freeAllowance(c, u);
-    return { tiers: rageTiers(c).map((t) => ({ ...t, owned: t.price ? owned[t.id] || 0 : free.left })), free, supporter: isSupporter(u) };
-  },
-  async "POST rage/buy"(c) {
-    const u = need(c);
-    await rate(c, "ragebuy:" + u.id, 10, 3600);
-    const t = rageTiers(c).find((x) => x.id === c.body.tier && x.price > 0) || fail("Pick a pack.");
-    const p = await c.db.insert("rage_purchases", { ts: now(), user_id: u.id, tier: t.id, throws: t.throws, price: t.price, credited: 0 });
-    return checkout(c, { ref_type: "rage", ref_id: p.id, amount: t.price, description: `Circle Rage Room ${t.name} pack (${t.throws} throws)`, back: "/rage.html?tier=" + t.id });
-  },
-  async "POST rage/spend"(c) {
-    const u = need(c);
-    await rate(c, "ragespend:" + u.id, 600, 3600);
-    const t = rageTiers(c).find((x) => x.id === c.body.tier) || fail("Unknown tier");
-    const want = Math.max(0, Math.min(50, Math.round(Number(c.body.count) || 0)));
-    if (!want) return { spent: 0 };
-    for (let tries = 0; tries < 4; tries++) {
-      if (!t.price) {
-        const total = cfgNum(c, "rage_free_daily") + (isSupporter(u) ? cfgNum(c, "rage_supporter_bonus") : 0);
-        const row2 = await c.db.first("SELECT used FROM rage_free WHERE user_id = ? AND day = ?", u.id, manilaDay());
-        const used = row2 ? row2.used : 0;
-        const n = Math.min(want, total - used);
-        if (n <= 0) return { spent: 0, left: 0 };
-        const r = row2 ? await c.db.run("UPDATE rage_free SET used = used + ? WHERE user_id = ? AND day = ? AND used = ?", n, u.id, manilaDay(), used) : await c.db.run("INSERT OR IGNORE INTO rage_free (user_id, day, used) VALUES (?, ?, ?)", u.id, manilaDay(), n);
-        if (r.meta.changes) return { spent: n, left: total - used - n };
-      } else {
-        const have = (await c.db.first("SELECT throws FROM rage_wallet WHERE user_id = ? AND tier = ?", u.id, t.id))?.throws || 0;
-        const n = Math.min(want, have);
-        if (n <= 0) return { spent: 0, left: 0 };
-        const r = await c.db.run("UPDATE rage_wallet SET throws = throws - ? WHERE user_id = ? AND tier = ? AND throws = ?", n, u.id, t.id, have);
-        if (r.meta.changes) return { spent: n, left: have - n };
-      }
-    }
-    fail("Busy, try again.", 409);
-  },
-  // ───────── Tier 2 teaching gigs ─────────
-  // Money flow: the mentee pays at booking; the mentor's commission is HELD until the mentee confirms the session,
-  // or gig_release_days after it (no dispute). Cancellations and upheld disputes void the commission and queue a refund for Finance.
-  async "GET gigs/list"(c) {
-    const u = needActive(c);
-    const kind = has(GIG_KINDS, c.query.kind) ? c.query.kind : "";
-    const q = clean(c.query.q, 60);
-    const rows = await c.db.all(`SELECT g.*, m.name, m.va_rank, m.account_type, m.role, m.hub, m.headline, m.years_experience FROM mentor_gigs g JOIN users m ON m.id = g.mentor_id
-      WHERE g.active = 1 AND ${TEACHER_OK} AND (?3 = '' OR g.kind = ?3)
-        AND (?4 = '' OR instr(lower(g.title || ' ' || g.description || ' ' || m.name), lower(?4)) > 0)
-      ORDER BY (g.rating_count > 0) DESC, (g.rating_sum * 1.0 / MAX(g.rating_count, 1)) DESC, g.bookings DESC, g.created_at DESC LIMIT 100`, ...teacherArgs(c), kind, q);
-    return { kinds: GIG_KINDS, cancel_hours: cfgNum(c, "gig_cancel_hours"), gigs: rows.map((g) => ({
-      id: g.id,
-      title: g.title,
-      kind: g.kind,
-      kind_label: GIG_KINDS[g.kind],
-      description: g.description,
-      price: g.price,
-      duration_min: g.duration_min,
-      bookings: g.bookings,
-      rating: g.rating_count ? Math.round(10 * g.rating_sum / g.rating_count) / 10 : null,
-      ratings: g.rating_count,
-      mine: g.mentor_id === u.id,
-      mentor: { id: g.mentor_id, name: g.name, rank_name: rankName(c, g.va_rank, g.account_type, g.role), hub: g.hub, headline: g.headline, years: g.years_experience }
-    })) };
-  },
-  async "GET gigs/mine"(c) {
-    const u = needActive(c);
-    const gigs = await c.db.all("SELECT * FROM mentor_gigs WHERE mentor_id = ? ORDER BY created_at DESC", u.id);
-    const sel = `b.*, m.name AS mentor_name, e.name AS mentee_name`;
-    const teaching = await c.db.all(`SELECT ${sel} FROM gig_bookings b JOIN users m ON m.id = b.mentor_id JOIN users e ON e.id = b.mentee_id
-      WHERE b.mentor_id = ? AND b.paid = 1 ORDER BY b.scheduled_at DESC LIMIT 100`, u.id);
-    const learning = await c.db.all(`SELECT ${sel} FROM gig_bookings b JOIN users m ON m.id = b.mentor_id JOIN users e ON e.id = b.mentee_id
-      WHERE b.mentee_id = ? AND b.paid = 1 ORDER BY b.scheduled_at DESC LIMIT 100`, u.id);
-    const earn = await c.db.first(`SELECT SUM(CASE WHEN status = 'unpaid' OR (status = 'paid_out' AND NOT EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent')) THEN net ELSE 0 END) unpaid,
-      SUM(CASE WHEN status = 'paid_out' AND EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent') THEN net ELSE 0 END) paid,
-      SUM(CASE WHEN status = 'held' THEN net ELSE 0 END) held FROM transactions_ledger WHERE payee_id = ? AND type = 'commission' AND ref_type IN ('gig', 'module')`, u.id);
-    const hrs = cfgNum(c, "gig_cancel_hours"), rel = cfgNum(c, "gig_release_days");
-    const b = (x) => ({
-      id: x.id,
-      title: x.gig_title,
-      kind_label: GIG_KINDS[x.gig_kind] || x.gig_kind,
-      when: x.scheduled_at,
-      duration_min: x.duration_min,
-      status: x.status,
-      amount: x.amount,
-      note: x.note,
-      rating: x.rating,
-      review: x.review,
-      room: "https://meet.jit.si/" + x.room,
-      mentor: { id: x.mentor_id, name: x.mentor_name },
-      mentee: { id: x.mentee_id, name: x.mentee_name },
-      can_cancel_mentee: x.status === "confirmed" && x.scheduled_at - now() >= hrs * 36e5,
-      can_cancel_mentor: x.status === "confirmed" && x.scheduled_at > now(),
-      can_rate: x.status === "confirmed" && x.scheduled_at <= now(),
-      can_dispute: x.status === "confirmed" && x.scheduled_at <= now() && now() - x.scheduled_at < rel * 864e5
-    });
-    return {
-      can_teach: canTeach(c, u),
-      pro: isPro(c, u),
-      rank_ok: can(c, u, "mentor"),
-      mentor_pct: cfgNum(c, "gig_mentor_pct"),
-      min_price: cfgNum(c, "gig_min_price_php"),
-      kinds: GIG_KINDS,
-      cancel_hours: hrs,
-      release_days: rel,
-      gigs: gigs.map((g) => ({
-        id: g.id,
-        title: g.title,
-        kind: g.kind,
-        description: g.description,
-        price: g.price,
-        duration_min: g.duration_min,
-        active: !!g.active,
-        bookings: g.bookings,
-        rating: g.rating_count ? Math.round(10 * g.rating_sum / g.rating_count) / 10 : null
-      })),
-      teaching: teaching.map(b),
-      learning: learning.map(b),
-      earnings: { unpaid: round2(earn.unpaid || 0), paid: round2(earn.paid || 0), held: round2(earn.held || 0) }
-    };
-  },
-  async "POST gigs/save"(c) {
-    const b = c.body;
-    if (b.id && b.active === false && Object.keys(b).every((k) => ["id", "active"].includes(k))) {
-      const u2 = needActive(c);
-      const r = await c.db.run("UPDATE mentor_gigs SET active = 0 WHERE id = ? AND mentor_id = ?", b.id, u2.id);
-      if (!r.meta.changes) fail("Not your gig.", 403);
-      return { id: b.id };
-    }
-    const u = needTeacher(c);
-    await rate(c, "gigsave:" + u.id, 30, 3600);
-    const title = stripContacts(clean(b.title, 120));
-    if (title.length < 5) fail("Give your gig a clear title.");
-    const kind = has(GIG_KINDS, b.kind) ? b.kind : fail("Pick a gig type.");
-    const price = Math.round(Number(b.price));
-    const min = cfgNum(c, "gig_min_price_php");
-    if (!(price >= min && price <= 5e4)) fail(`Price must be between \u20B1${min} and \u20B150,000.`);
-    const duration = Math.round(Number(b.duration_min));
-    if (!(duration >= 15 && duration <= 480)) fail("Duration must be 15\u2013480 minutes.");
-    const row2 = { title, kind, description: stripContacts(clean(b.description, 1500)), price, duration_min: duration, active: b.active !== false };
-    const scan = heuristicScan(`${title} ${row2.description}`);
-    if (scan.rating === "danger") fail("This gig matches scam patterns (" + scan.flags.join(", ") + "). Mentors may not ask for extra fees, crypto, or off-platform contact.");
-    if (b.id) {
-      const r = await c.db.run(
-        "UPDATE mentor_gigs SET title=?, kind=?, description=?, price=?, duration_min=?, active=? WHERE id = ? AND mentor_id = ?",
-        row2.title,
-        row2.kind,
-        row2.description,
-        row2.price,
-        row2.duration_min,
-        row2.active ? 1 : 0,
-        b.id,
-        u.id
-      );
-      if (!r.meta.changes) fail("Not your gig.", 403);
-      return { id: b.id };
-    }
-    const g = await c.db.insert("mentor_gigs", { ...row2, mentor_id: u.id, created_at: now(), bookings: 0, rating_sum: 0, rating_count: 0 });
-    await c.db.run(`UPDATE users SET badges = json_insert(badges, '$[#]', 'Mentor') WHERE id = ? AND instr(badges, '"Mentor"') = 0`, u.id);
-    return { id: g.id };
-  },
-  async "POST gigs/book"(c) {
-    const u = needActive(c);
-    await rate(c, "gigbook:" + u.id, 20, 3600);
-    const g = await c.db.first(
-      `SELECT g.*, m.name AS mentor_name FROM mentor_gigs g JOIN users m ON m.id = g.mentor_id WHERE g.id = ?3 AND g.active = 1 AND ${TEACHER_OK}`,
-      ...teacherArgs(c),
-      c.body.gig_id
-    ) || fail("That gig is not available.", 404);
-    if (g.mentor_id === u.id) fail("You can't book your own gig.");
-    const when = Date.parse(c.body.scheduled_at) || fail("Pick a date and time.");
-    if (when < now() + 2 * 36e5) fail("Book at least 2 hours ahead so your mentor can prepare.");
-    if (when > now() + 90 * 864e5) fail("Book within the next 90 days.");
-    const end = when + g.duration_min * 6e4;
-    const clash = await c.db.first(`SELECT 1 FROM gig_bookings WHERE mentor_id = ? AND status IN ('confirmed', 'pending_payment') AND (paid = 1 OR ts > ?)
-      AND scheduled_at < ? AND scheduled_at + duration_min * 60000 > ?`, g.mentor_id, now() - 30 * 6e4, end, when);
-    if (clash) fail("Your mentor already has a session at that time. Please pick another slot.", 409);
-    const bk = await c.db.insert("gig_bookings", {
-      ts: now(),
-      gig_id: g.id,
-      mentor_id: g.mentor_id,
-      mentee_id: u.id,
-      scheduled_at: when,
-      note: stripContacts(clean(c.body.note, 600)),
-      status: "pending_payment",
-      amount: g.price,
-      paid: 0,
-      room: "tvc-gig-" + randHex(10),
-      gig_title: g.title,
-      gig_kind: g.kind,
-      duration_min: g.duration_min
-    });
-    return checkout(c, { ref_type: "gig", ref_id: bk.id, amount: g.price, description: `${GIG_KINDS[g.kind]} with ${g.mentor_name}: ${g.title}`, back: "/mentor.html?for=learning" });
-  },
-  async "POST gigs/complete"(c) {
-    const u = needActive(c);
-    const bk = await c.db.first("SELECT * FROM gig_bookings WHERE id = ? AND mentee_id = ? AND paid = 1 AND status = 'confirmed'", c.body.booking_id, u.id) || fail("Booking not found or already rated.", 404);
-    if (bk.scheduled_at > now()) fail("You can rate the session after it starts.");
-    if (!Number(c.body.rating)) fail("Choose 1\u20135 stars.");
-    const rating = Math.max(1, Math.min(5, Math.round(Number(c.body.rating))));
-    const r = await c.db.run("UPDATE gig_bookings SET status = 'completed', rating = ?, review = ? WHERE id = ? AND status = 'confirmed'", rating, stripContacts(clean(c.body.review, 600)), bk.id);
-    if (!r.meta.changes) fail("Already rated.", 409);
-    await recomputeRating(c, bk.gig_id);
-    await releaseCommission(c, bk.id);
-    await notify(c, bk.mentor_id, "gig", `${u.name} rated your session ${"\u2605".repeat(rating)}. Your earnings are released for the next payout.`, "/mentor.html#teaching");
-    return { ok: true };
-  },
-  async "POST gigs/cancel"(c) {
-    const u = needActive(c);
-    const bk = await c.db.first("SELECT * FROM gig_bookings WHERE id = ? AND paid = 1 AND status = 'confirmed' AND (mentee_id = ? OR mentor_id = ?)", c.body.booking_id, u.id, u.id) || fail("Booking not found.", 404);
-    const byMentor = bk.mentor_id === u.id;
-    if (bk.scheduled_at <= now()) fail('This session has already started. Use "Report a problem" instead.');
-    if (!byMentor && bk.scheduled_at - now() < cfgNum(c, "gig_cancel_hours") * 36e5) fail(`Mentees can cancel for a refund up to ${cfgNum(c, "gig_cancel_hours")} hours before the session. Message your mentor to reschedule.`);
-    const r = await c.db.run("UPDATE gig_bookings SET status = 'cancelled', cancelled_by = ? WHERE id = ? AND status = 'confirmed'", byMentor ? "mentor" : "mentee", bk.id);
-    if (!r.meta.changes) fail("Already changed.", 409);
-    await voidAndRefund(c, bk, `cancelled by the ${byMentor ? "mentor" : "mentee"}`);
-    await notify(c, byMentor ? bk.mentee_id : bk.mentor_id, "gig", `"${bk.gig_title}" was cancelled by the ${byMentor ? "mentor" : "mentee"}.${byMentor ? " You will be refunded in full." : ""}`, byMentor ? "/mentor.html?for=learning" : "/mentor.html#teaching");
-    return { ok: true, refund: true };
-  },
-  async "POST gigs/dispute"(c) {
-    const u = needActive(c);
-    const bk = await c.db.first("SELECT * FROM gig_bookings WHERE id = ? AND mentee_id = ? AND paid = 1 AND status = 'confirmed'", c.body.booking_id, u.id) || fail("Booking not found.", 404);
-    if (bk.scheduled_at > now()) fail("You can report a problem once the session time has started.");
-    if (now() - bk.scheduled_at > cfgNum(c, "gig_release_days") * 864e5) fail("Problems must be reported within " + cfgNum(c, "gig_release_days") + " days of the session.");
-    const reason = clean(c.body.reason, 400) || "No reason given";
-    await c.db.run("UPDATE gig_bookings SET status = 'disputed', dispute = ? WHERE id = ? AND status = 'confirmed'", reason, bk.id);
-    await c.db.insert("escalation_logs", {
-      ts: now(),
-      user_id: bk.mentor_id,
-      rule: "gig_dispute",
-      severity: "medium",
-      points: 0,
-      action: "review",
-      detail: `Booking ${bk.id} ("${bk.gig_title}", \u20B1${bk.amount}) disputed by ${u.name}: ${reason}`,
-      status: "open"
-    });
-    await notify(c, bk.mentor_id, "gig", `${u.name} reported a problem with "${bk.gig_title}". The Circle team will review it.`, "/mentor.html#teaching");
-    return { ok: true };
-  },
-  async "GET admin/gigs/disputes"(c) {
-    need(c, [...STAFF, ...FINANCE]);
-    return { disputes: await c.db.all(`SELECT b.id, b.gig_title, b.amount, b.scheduled_at, b.dispute, m.name AS mentor, e.name AS mentee FROM gig_bookings b
-      JOIN users m ON m.id = b.mentor_id JOIN users e ON e.id = b.mentee_id WHERE b.status = 'disputed' ORDER BY b.scheduled_at`) };
-  },
-  async "POST admin/gigs/resolve"(c) {
-    need(c, [...STAFF, ...FINANCE]);
-    const bk = await c.db.first("SELECT * FROM gig_bookings WHERE id = ? AND status = 'disputed'", c.body.booking_id) || fail("Disputed booking not found.", 404);
-    if (c.body.outcome === "release") {
-      await c.db.update("gig_bookings", bk.id, { status: "completed" });
-      await releaseCommission(c, bk.id);
-    } else if (c.body.outcome === "refund") {
-      await c.db.update("gig_bookings", bk.id, { status: "refunded" });
-      await voidAndRefund(c, bk, "dispute upheld: " + (bk.dispute || ""));
-    } else fail("Choose release or refund.");
-    await audit(c, "gig_dispute_" + c.body.outcome, bk.id, bk.dispute);
-    await notify(c, bk.mentee_id, "gig", c.body.outcome === "refund" ? `Your problem report for "${bk.gig_title}" was upheld. You will be refunded.` : `Your problem report for "${bk.gig_title}" was reviewed and closed.`, "/mentor.html?for=learning");
-    await notify(c, bk.mentor_id, "gig", c.body.outcome === "release" ? `The report on "${bk.gig_title}" was closed. Your earnings are released.` : `The report on "${bk.gig_title}" was upheld; the mentee is refunded.`, "/mentor.html#teaching");
-    return { ok: true };
-  }
-};
-MEMBERSHIP_ROUTES["GET ambassadors/board"] = async (c) => {
-  const u = needActive(c);
-  const mine = await c.db.first(`SELECT COUNT(*) total, SUM(va_rank >= 1) active FROM users WHERE referred_by = ? AND referred_by <> ''`, u.referral_code);
-  const app = await c.db.first("SELECT status, ts FROM creator_applications WHERE user_id = ? AND kind = 'ambassador' ORDER BY ts DESC LIMIT 1", u.id);
-  const board = await c.db.all(`SELECT a.id, a.name, a.hub, (SELECT COUNT(*) FROM users r WHERE r.referred_by = a.referral_code AND r.va_rank >= 1) active
-    FROM users a WHERE a.ambassador_until > ? AND a.status = 'active' AND a.account_type = 'va' ORDER BY active DESC, a.name LIMIT 10`, now());
-  const count = (await c.db.first("SELECT COUNT(*) n FROM users WHERE ambassador_until > ? AND status = 'active' AND account_type = 'va'", now())).n;
-  return {
-    ambassador: (u.ambassador_until || 0) > now(),
-    until: u.ambassador_until || 0,
-    eligible: u.account_type === "va",
-    application: app || null,
-    referral_code: u.referral_code,
-    referrals: { total: mine.total || 0, active: mine.active || 0 },
-    leaderboard: board,
-    spots_left: Math.max(0, cfgNum(c, "ambassador_cap") - count),
-    days: cfgNum(c, "ambassador_days")
-  };
-};
-async function autoReleaseGigs(c) {
-  const cutoff = now() - (cfgNum(c, "gig_release_days") || 3) * 864e5;
-  const due = await c.db.all("SELECT id FROM gig_bookings WHERE status = 'confirmed' AND paid = 1 AND scheduled_at < ?", cutoff);
-  for (const b of due) {
-    const r = await c.db.run("UPDATE gig_bookings SET status = 'completed' WHERE id = ? AND status = 'confirmed'", b.id);
-    if (r.meta.changes) await releaseCommission(c, b.id);
-  }
-  return due.length;
-}
-
-// src/payments.js
-var CONSULT_CLASH = `SELECT 1 FROM consultations WHERE practitioner_id = ?1 AND ABS(scheduled_at - ?2) < 3000000 AND id <> ?3 AND status NOT IN ('cancelled', 'canceled')
-  AND (paid = 1 OR ts > (unixepoch() - 1800) * 1000)`;
-var CONSULT_TAKEN = `SELECT 1 FROM consultations WHERE practitioner_id = ? AND ABS(scheduled_at - ?) < 3000000 AND id <> ? AND paid = 1 AND status NOT IN ('cancelled', 'canceled')`;
-var basic = (key) => "Basic " + btoa(key + ":");
-var PLATFORM_FEES = ["pro", "boost", "job_post", "unlock"];
-async function checkout(c, o) {
-  const meta = { ref_type: o.ref_type, ref_id: o.ref_id, user_id: c.user.id };
-  const currency = o.currency || "PHP";
-  if (PLATFORM_FEES.includes(o.ref_type) && Number(o.amount) === 0) {
-    await processPayment(c, { provider: "free", event_id: "free_" + uid(), amount: 0, currency, ...meta });
-    return { paid: true, free: true };
-  }
-  const back = (c.cfg.site_url || "") + (o.back || "/app.html");
-  if (c.env.DEV_MODE === "true" && !c.env.PAYMONGO_SECRET_KEY && !c.env.XENDIT_SECRET_KEY) {
-    await processPayment(c, { provider: "dev", event_id: "dev_" + uid(), amount: o.amount, currency, ...meta });
-    return { paid: true, dev: true };
-  }
-  if (currency === "PHP" && c.env.PAYMONGO_SECRET_KEY) {
-    const r = await fetch("https://api.paymongo.com/v1/checkout_sessions", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: basic(c.env.PAYMONGO_SECRET_KEY) },
-      body: JSON.stringify({ data: { attributes: {
-        line_items: [{ name: o.description, amount: Math.round(o.amount * 100), currency: "PHP", quantity: 1 }],
-        payment_method_types: ["gcash", "paymaya", "grab_pay", "card"],
-        description: o.description,
-        send_email_receipt: true,
-        success_url: back + (back.includes("?") ? "&" : "?") + "paid=1",
-        cancel_url: back,
-        metadata: meta
-      } } })
-    });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      console.error("PayMongo", JSON.stringify(d));
-      fail("Could not start checkout. Please try again.", 502);
-    }
-    return { checkout_url: d.data.attributes.checkout_url };
-  }
-  if (c.env.XENDIT_SECRET_KEY) {
-    const r = await fetch("https://api.xendit.co/v2/invoices", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: basic(c.env.XENDIT_SECRET_KEY) },
-      body: JSON.stringify({
-        external_id: [o.ref_type, o.ref_id, c.user.id, uid().slice(0, 8)].join("|"),
-        amount: o.amount,
-        currency,
-        description: o.description,
-        payer_email: c.user.email,
-        success_redirect_url: back + "?paid=1",
-        failure_redirect_url: back
-      })
-    });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      console.error("Xendit", JSON.stringify(d));
-      fail("Could not create the invoice.", 502);
-    }
-    return { checkout_url: d.invoice_url };
-  }
-  fail("Payments are not configured yet.", 503);
-}
-async function processPayment(c, p) {
-  const { db } = c;
-  if (await db.first("SELECT 1 FROM transactions_ledger WHERE event_id = ? AND type = 'payment'", p.event_id)) return { duplicate: true };
-  const amount = Number(p.amount) || 0, cur = p.currency || "PHP", ts = now();
-  const payId = uid();
-  const stmts = [];
-  const commission = (payee, amt, reason, status = "unpaid") => {
-    amt = round2(amt);
-    if (!payee || amt <= 0) return 0;
-    stmts.push(db.insertStmt("transactions_ledger", {
-      id: uid(),
-      ts,
-      event_id: p.event_id,
-      provider: p.provider,
-      type: "commission",
-      ref_type: p.ref_type,
-      ref_id: p.ref_id,
-      payer_id: p.user_id,
-      payee_id: payee,
-      gross: amt,
-      fee: 0,
-      net: amt,
-      currency: cur,
-      status,
-      meta: { reason, payment: payId }
-    }));
-    return amt;
-  };
-  const addBadgeStmt = (badge) => db.stmt(`UPDATE users SET badges = json_insert(badges, '$[#]', ?) WHERE id = ? AND instr(badges, ?) = 0`, badge, p.user_id, JSON.stringify(badge));
-  let platform = amount, unmatched = "";
-  if (p.ref_type === "support") {
-    const it = await db.first("SELECT * FROM support_intents WHERE id = ? AND user_id = ?", p.ref_id, p.user_id);
-    const u = await db.first("SELECT name FROM users WHERE id = ?", p.user_id);
-    if (!it || !u) unmatched = "support intent or member not found";
-    else {
-      const days = cfgNum(c, "supporter_days") || 30;
-      const first = u.name.split(" ")[0], initial = (u.name.split(" ")[1] || "")[0];
-      stmts.push(db.stmt("UPDATE users SET supporter_until = MAX(supporter_until, ?) + ?, support_total = support_total + ? WHERE id = ?", now(), days * 864e5, amount, p.user_id), addBadgeStmt("Glow Keeper"));
-      stmts.push(db.insertStmt("supporters", { id: uid(), ts, user_id: p.user_id, amount, display: it.anonymous ? "A Glow Keeper" : first + (initial ? " " + initial + "." : ""), message: it.message || "", event_id: p.event_id, hidden: 0 }));
-    }
-  } else if (p.ref_type === "rage") {
-    const pu = await db.first("SELECT * FROM rage_purchases WHERE id = ? AND user_id = ? AND credited = 0", p.ref_id, p.user_id);
-    if (!pu) unmatched = "Rage Room purchase not found or already credited";
-    else stmts.push(
-      db.stmt("UPDATE rage_purchases SET credited = 1 WHERE id = ?", pu.id),
-      db.stmt("INSERT INTO rage_wallet (user_id, tier, throws) VALUES (?, ?, ?) ON CONFLICT(user_id, tier) DO UPDATE SET throws = throws + excluded.throws", p.user_id, pu.tier, pu.throws)
-    );
-  } else if (p.ref_type === "gig") {
-    const bk = await db.first("SELECT * FROM gig_bookings WHERE id = ? AND mentee_id = ?", p.ref_id, p.user_id);
-    if (!bk) unmatched = "gig booking not found";
-    else if (bk.paid) unmatched = "gig booking was already paid (duplicate payment; refund it)";
-    else {
-      platform = amount - commission(bk.mentor_id, amount * cfgNum(c, "gig_mentor_pct") / 100, "teaching gig", "held");
-      stmts.push(db.stmt("UPDATE gig_bookings SET paid = 1, status = 'confirmed' WHERE id = ?", bk.id));
-      stmts.push(db.stmt("UPDATE mentor_gigs SET bookings = bookings + 1 WHERE id = ?", bk.gig_id));
-      stmts.push(db.insertStmt("notifications", { id: uid(), user_id: bk.mentor_id, ts, type: "gig", text: `New booking: "${bk.gig_title}" on ${new Date(bk.scheduled_at + 8 * 36e5).toISOString().slice(0, 16).replace("T", " ")} (Manila)`, link: "/mentor.html#teaching", read: 0 }));
-    }
-  } else if (p.ref_type === "pro") {
-    const u = await db.first("SELECT pro_until FROM users WHERE id = ?", p.user_id);
-    if (!u) unmatched = "member not found";
-    else stmts.push(db.stmt("UPDATE users SET pro_until = MAX(pro_until, ?) + ? WHERE id = ?", now(), 30 * 864e5, p.user_id), addBadgeStmt("Pro"));
-  } else if (p.ref_type === "boost") {
-    if (!await db.first("SELECT 1 FROM posts WHERE id = ?", p.ref_id)) unmatched = "post not found";
-    else stmts.push(db.stmt("UPDATE posts SET boosted_until = MAX(boosted_until, ?) + ? WHERE id = ?", now(), 7 * 864e5, p.ref_id));
-  } else if (p.ref_type === "job_post") {
-    if (!await db.first("SELECT 1 FROM jobs WHERE id = ?", p.ref_id)) unmatched = "job post not found";
-    else stmts.push(db.stmt("UPDATE jobs SET status = 'live', ingested_at = ? WHERE id = ?", now(), p.ref_id));
-  } else if (p.ref_type === "unlock") {
-    const m = await db.first("SELECT status FROM matches_and_unlocks WHERE id = ?", p.ref_id);
-    if (!m) unmatched = "unlock not found";
-    else if (m.status === "unlocked") unmatched = "already unlocked (duplicate payment; refund it)";
-    else stmts.push(db.stmt("UPDATE matches_and_unlocks SET status = 'unlocked' WHERE id = ?", p.ref_id));
-  } else if (p.ref_type === "consult") {
-    const cons = await db.first("SELECT c.*, p.user_id AS prac_user FROM consultations c JOIN practitioners p ON p.id = c.practitioner_id WHERE c.id = ?", p.ref_id);
-    if (!cons) unmatched = "consultation not found";
-    else if (cons.paid) unmatched = "consultation already paid (duplicate payment; refund it)";
-    else if (await db.first(CONSULT_TAKEN, cons.practitioner_id, cons.scheduled_at, cons.id)) unmatched = "that time was booked by someone else first (refund it or agree another time)";
-    else {
-      const fee = round2(amount * cfgNum(c, "consult_platform_pct") / 100);
-      commission(cons.prac_user, amount - fee, "consultation");
-      platform = fee;
-      stmts.push(db.updateStmt("consultations", cons.id, { paid: 1, status: "confirmed", platform_fee: fee }));
-    }
-  } else if (p.ref_type === "module") {
-    const m = await db.first("SELECT m.*, t.user_id AS mentor_user FROM modules m JOIN mentors t ON t.id = m.mentor_id WHERE m.id = ?", p.ref_id);
-    const had = m && await db.first("SELECT 1 FROM transactions_ledger WHERE type = 'payment' AND ref_type = 'module' AND ref_id = ? AND payer_id = ? AND status = 'settled'", m.id, p.user_id);
-    if (!m) unmatched = "module not found";
-    else if (had) unmatched = "module already bought by this member (duplicate payment; refund it)";
-    else {
-      platform = amount - commission(m.mentor_user, amount * m.mentor_split_pct / 100, "module sale");
-      stmts.push(db.stmt("UPDATE modules SET sales = sales + 1 WHERE id = ?", m.id));
-      const buyer = await db.first("SELECT name FROM users WHERE id = ?", p.user_id);
-      const tell = (user_id, text, link) => stmts.push(db.insertStmt("notifications", { id: uid(), user_id, ts, type: "module", text, link, read: 0 }));
-      tell(m.mentor_user, `${buyer?.name || "A member"} bought "${m.title}". Send them the materials.`, "/profile.html?id=" + p.user_id);
-      tell(p.user_id, `You bought "${m.title}". Your mentor has been told to send the materials.`, "/profile.html?id=" + m.mentor_user);
-    }
-  } else if (p.ref_type === "squad") {
-    const sq = await db.first("SELECT * FROM squads WHERE id = ?", p.ref_id);
-    if (!sq) unmatched = "squad not found";
-    else {
-      const lead = commission(sq.leader_id, amount * cfgNum(c, "squad_leader_pct") / 100, "pod leader");
-      const members = sq.members.split(",").map((x) => x.trim()).filter(Boolean);
-      const each = members.reduce((a, m) => a + commission(m, amount * cfgNum(c, "squad_members_pct") / 100 / members.length, "squad member"), 0);
-      platform = amount - lead - each;
-    }
-  } else if (p.ref_type !== "studio") unmatched = "unknown payment type " + p.ref_type;
-  if (p.provider === "free") {
-    if (unmatched) fail("That is not available any more. Please refresh and try again.", 409);
-    await db.batch(stmts);
-    return { ok: true };
-  }
-  if (unmatched) {
-    stmts.length = 0;
-    platform = 0;
-    stmts.push(db.insertStmt("platform_requests", {
-      id: uid(),
-      ts,
-      type: "payment_review",
-      user_id: p.user_id || "",
-      name: "Payment needs review",
-      email: "",
-      company: p.provider,
-      tier: p.ref_type,
-      budget: `${cur} ${amount}`,
-      details: `Payment ${p.event_id} for ${p.ref_type} ${p.ref_id}: ${unmatched}`,
-      status: "new"
-    }));
-  }
-  stmts.unshift(db.insertStmt("transactions_ledger", {
-    id: payId,
-    ts,
-    event_id: p.event_id,
-    provider: p.provider,
-    type: "payment",
-    ref_type: p.ref_type,
-    ref_id: p.ref_id,
-    payer_id: p.user_id,
-    gross: amount,
-    fee: 0,
-    net: amount,
-    currency: cur,
-    status: unmatched ? "needs_review" : "settled",
-    meta: { raw_id: p.raw_id || "", issue: unmatched }
-  }));
-  const payer = await db.first("SELECT referred_by FROM users WHERE id = ?", p.user_id);
-  if (payer?.referred_by && platform > 0 && p.ref_type !== "support") {
-    const ref = await db.first("SELECT id FROM users WHERE referral_code = ? AND account_type <> 'host'", payer.referred_by);
-    if (ref && ref.id !== p.user_id) commission(ref.id, platform * cfgNum(c, "referral_pct") / 100, "referral", p.ref_type === "gig" ? "held" : "unpaid");
-  }
-  try {
-    await db.batch(stmts);
-  } catch (e) {
-    if (/UNIQUE/i.test(String(e.message))) return { duplicate: true };
-    throw e;
-  }
-  await audit(c, "payment_" + p.ref_type, p.ref_id, `${cur} ${amount} via ${p.provider}${unmatched ? " \xB7 NEEDS REVIEW: " + unmatched : ""}`);
-  return unmatched ? { ok: true, needs_review: unmatched } : { ok: true };
-}
-async function runPayouts(c) {
-  const { db } = c;
-  await autoReleaseGigs(c);
-  const groups = await db.all(`SELECT l.payee_id, l.currency, SUM(l.net) AS gross, COUNT(*) AS n FROM transactions_ledger l JOIN users u ON u.id = l.payee_id
-    WHERE l.type = 'commission' AND l.status = 'unpaid' AND u.status NOT IN ('banned', 'suspended') AND u.account_type <> 'host' GROUP BY l.payee_id, l.currency HAVING SUM(l.net) > 0`);
-  const today = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
-  const done = [];
-  for (const g of groups) {
-    const payee = await db.first("SELECT * FROM users WHERE id = ?", g.payee_id);
-    if (!payee) continue;
-    const gross = round2(g.gross), rate2 = payee.ewt_rate ?? (Number(c.cfg.ewt_rate_default) || 0.05);
-    const ewt = round2(gross * rate2), net = round2(gross - ewt);
-    const po = { id: uid(), date: today, payee_id: payee.id, currency: g.currency, gross, ewt_rate: rate2, ewt, net, status: "processing" };
-    const claim = await db.batch([
-      db.insertStmt("payouts", po),
-      db.stmt("UPDATE transactions_ledger SET status = 'paid_out', payout_id = ? WHERE type = 'commission' AND status = 'unpaid' AND payee_id = ? AND currency = ?", po.id, payee.id, g.currency),
-      db.insertStmt("transactions_ledger", {
-        id: uid(),
-        ts: now(),
-        event_id: "payout_" + po.id,
-        provider: "internal",
-        type: "payout",
-        ref_type: "payout",
-        ref_id: po.id,
-        payee_id: payee.id,
-        gross,
-        fee: ewt,
-        net,
-        currency: g.currency,
-        status: "processing"
-      })
-    ]);
-    if (!claim[1].meta.changes) {
-      await db.run("DELETE FROM payouts WHERE id = ?", po.id);
-      continue;
-    }
-    let file = "";
-    try {
-      file = await form2307(c, po, payee);
-    } catch (e) {
-      console.error("2307", e);
-    }
-    const ref = await disburse(c, po, payee);
-    await db.update("payouts", po.id, { status: ref ? "sent" : "pending_manual", provider_ref: ref, form2307_file: file });
-    done.push({ payee: payee.name, gross, ewt, net, currency: g.currency });
-  }
-  return { payouts: done };
-}
-async function disburse(c, po, payee) {
-  if (!c.env.XENDIT_SECRET_KEY || po.currency !== "PHP") return "";
-  const r = await fetch("https://api.xendit.co/v2/payouts", {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: basic(c.env.XENDIT_SECRET_KEY), "idempotency-key": po.id },
-    body: JSON.stringify({
-      reference_id: po.id,
-      channel_code: "PH_GCASH",
-      amount: po.net,
-      currency: "PHP",
-      description: "The Virtual Circle payout " + po.date,
-      channel_properties: { account_holder_name: payee.name, account_number: (payee.payout_account || payee.mobile).replace("+63", "0") }
-    })
-  });
-  return r.ok ? (await r.json()).id || "sent" : "";
-}
-async function form2307(c, po, payee) {
-  const d = /* @__PURE__ */ new Date();
-  const q = Math.floor(d.getUTCMonth() / 3);
-  const fmt = (x) => `${String(x.getUTCMonth() + 1).padStart(2, "0")}/${String(x.getUTCDate()).padStart(2, "0")}/${x.getUTCFullYear()}`;
-  const from = fmt(new Date(Date.UTC(d.getUTCFullYear(), q * 3, 1))), to = fmt(new Date(Date.UTC(d.getUTCFullYear(), q * 3 + 3, 0)));
-  const money = (n) => po.currency + " " + Number(n).toFixed(2);
-  const lines = [
-    [18, "BIR Form No. 2307"],
-    [11, "Certificate of Creditable Tax Withheld at Source"],
-    [10, ""],
-    [10, `For the period: ${from} to ${to}`],
-    [10, ""],
-    [12, "Part I - Payee Information"],
-    [10, `TIN: ${payee.tin || "NOT ON FILE"}`],
-    [10, `Name: ${payee.name}`],
-    [10, `Address: ${payee.address || "-"}`],
-    [10, ""],
-    [12, "Part II - Payor Information"],
-    [10, `TIN: ${c.cfg.company_tin}`],
-    [10, `Name: ${c.cfg.company_name}`],
-    [10, `Address: ${c.cfg.company_address}`],
-    [10, ""],
-    [12, "Part III - Details of Income Payment and Tax Withheld"],
-    [10, `Income payment: Commission / professional fee   ATC: ${po.ewt_rate >= 0.1 ? "WI011" : "WI010"}`],
-    [10, `Payout date: ${po.date}`],
-    [10, `Amount of income payment: ${money(po.gross)}`],
-    [10, `Rate: ${Math.round(po.ewt_rate * 100)}%`],
-    [10, `Tax withheld: ${money(po.ewt)}`],
-    [10, `Net paid: ${money(po.net)}`],
-    [10, ""],
-    [9, `Reference: payout ${po.id}`],
-    [9, "System-generated. To be reviewed and signed by the payor's authorised representative / CPA before release."]
-  ];
-  if (storageMode(c) === "none") return "";
-  return putFile(c, { folder: "bir-2307", name: `2307-${po.date}-${payee.name.replace(/\W+/g, "_")}-${po.id.slice(0, 8)}.pdf`, bytes: simplePdf(lines), contentType: "application/pdf" });
-}
-function simplePdf(lines) {
-  const esc = (s) => String(s).replace(/[^\x20-\x7e]/g, "?").replace(/([\\()])/g, "\\$1");
-  let y = 790;
-  const ops = ["BT"];
-  for (const [size, text] of lines) {
-    ops.push(`/F1 ${size} Tf 1 0 0 1 56 ${y} Tm (${esc(text)}) Tj`);
-    y -= size + 8;
-  }
-  ops.push("ET");
-  const stream = ops.join("\n");
-  const objs = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-    `<< /Length ${stream.length} >>
-stream
-${stream}
-endstream`
-  ];
-  let out = "%PDF-1.4\n";
-  const offs = [];
-  objs.forEach((o, i) => {
-    offs.push(out.length);
-    out += `${i + 1} 0 obj
-${o}
-endobj
-`;
-  });
-  const xref = out.length;
-  out += `xref
-0 ${objs.length + 1}
-0000000000 65535 f 
-` + offs.map((o) => String(o).padStart(10, "0") + " 00000 n \n").join("");
-  out += `trailer
-<< /Size ${objs.length + 1} /Root 1 0 R >>
-startxref
-${xref}
-%%EOF`;
-  return new TextEncoder().encode(out);
-}
-
 // src/ingest.js
 var UA = "VirtualCircleBot/1.0 (+/privacy.html)";
 async function ingest(c, onlyId) {
@@ -3078,6 +1760,1324 @@ async function turnstileOk(c, token) {
   return !!(await r.json()).success;
 }
 
+// src/membership.js
+var has = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
+var isSupporter = (u) => !!u && (u.supporter_until || 0) > now();
+var canTeach = (c, u) => STAFF.includes(u.role) || isPro(c, u) && can(c, u, "mentor");
+function needTeacher(c) {
+  const u = needActive(c);
+  if (STAFF.includes(u.role)) return u;
+  if (!can(c, u, "mentor")) fail("Teaching unlocks at Proven VA rank. Raise your rank from your dashboard first.", 403);
+  if (!isPro(c, u)) fail("Earning from teaching is a Tier 2 \xB7 Circle Pro feature. Upgrade on the Circle Membership page.", 402);
+  return u;
+}
+var manilaDay = () => new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
+var monthStart = () => {
+  const d = new Date(Date.now() + 8 * 36e5);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - 8 * 36e5;
+};
+var rageTiers = (c) => cfgJson(c, "rage_tiers", []);
+function stripContacts(s) {
+  let out = String(s || "");
+  const re = new RegExp(OFF_PLATFORM.source, "gi");
+  for (let i = 0; i < 5 && re.test(out); i++) {
+    re.lastIndex = 0;
+    out = out.replace(re, " [hidden] ");
+  }
+  return out.replace(/[ \t]{2,}/g, " ").trim();
+}
+var GIG_KINDS = { mentoring: "1:1 mentoring", upskill: "Group upskilling", review: "Resume & portfolio review", mock: "Mock client interview", shadow: "Shadowing session" };
+var TEACHER_OK = `m.status = 'active' AND ((m.pro_until > ?1 AND m.va_rank >= ?2) OR m.role IN ('founder','gm','ea','admin_it','moderator'))`;
+var teacherArgs = (c) => [proCutoff(c), cfgJson(c, "rank_privileges", {}).mentor ?? 2];
+async function freeAllowance(c, u) {
+  const total = cfgNum(c, "rage_free_daily") + (isSupporter(u) ? cfgNum(c, "rage_supporter_bonus") : 0);
+  const used = (await c.db.first("SELECT used FROM rage_free WHERE user_id = ? AND day = ?", u.id, manilaDay()))?.used || 0;
+  return { total, used, left: Math.max(0, total - used) };
+}
+async function releaseCommission(c, bookingId) {
+  await c.db.run("UPDATE transactions_ledger SET status = 'unpaid' WHERE type = 'commission' AND ref_type = 'gig' AND ref_id = ? AND status = 'held'", bookingId);
+}
+async function voidAndRefund(c, bk, why) {
+  await c.db.batch([
+    c.db.stmt("UPDATE transactions_ledger SET status = 'void' WHERE type = 'commission' AND ref_type = 'gig' AND ref_id = ? AND status IN ('held', 'unpaid')", bk.id),
+    c.db.insertStmt("platform_requests", {
+      id: uid(),
+      ts: now(),
+      type: "refund",
+      user_id: bk.mentee_id,
+      name: "Gig refund",
+      email: "",
+      company: "",
+      tier: "gig",
+      budget: String(bk.amount),
+      details: `Refund \u20B1${bk.amount} for booking ${bk.id} ("${bk.gig_title}"): ${why}`,
+      status: "new"
+    })
+  ]);
+}
+var recomputeRating = (c, gigId) => c.db.run(`UPDATE mentor_gigs SET rating_sum = (SELECT IFNULL(SUM(rating), 0) FROM gig_bookings WHERE gig_id = ?1 AND rating IS NOT NULL),
+  rating_count = (SELECT COUNT(rating) FROM gig_bookings WHERE gig_id = ?1) WHERE id = ?1`, gigId);
+var MEMBERSHIP_ROUTES = {
+  // ───────── Membership overview ─────────
+  async "GET membership/status"(c) {
+    const u = need(c);
+    return {
+      tier: isPro(c, u) ? 2 : 1,
+      pro: isPro(c, u),
+      pro_until: u.pro_until || 0,
+      supporter: isSupporter(u),
+      supporter_until: u.supporter_until || 0,
+      support_total: u.support_total || 0,
+      can_teach: canTeach(c, u),
+      rank: u.va_rank || 0,
+      rank_name: rankName(c, u.va_rank, u.account_type, u.role),
+      staff: STAFF.includes(u.role),
+      prices: { pro: cfgNum(c, "pro_price_php"), supporter_min: cfgNum(c, "supporter_min_php"), supporter_days: cfgNum(c, "supporter_days") },
+      gig_mentor_pct: cfgNum(c, "gig_mentor_pct"),
+      free_ai_sims_per_day: cfgNum(c, "free_ai_sims_per_day"),
+      rage: { free_daily: cfgNum(c, "rage_free_daily"), supporter_bonus: cfgNum(c, "rage_supporter_bonus") }
+    };
+  },
+  // ───────── Keep the Circle Glowing ─────────
+  // Giving itself is in donations.js (direct GCash / GoTyme transfer).
+  async "GET support/wall"(c) {
+    const since = monthStart();
+    const month = await c.db.first("SELECT COUNT(DISTINCT user_id) people, IFNULL(SUM(amount), 0) total FROM supporters WHERE ts >= ?", since);
+    const recent = await c.db.all(`SELECT s.id, s.display, CASE WHEN u.status IN ('banned','suspended') THEN '' ELSE s.message END AS message, s.ts
+      FROM supporters s JOIN users u ON u.id = s.user_id WHERE s.ts >= ? AND s.hidden = 0 ORDER BY s.ts DESC LIMIT 80`, since);
+    return {
+      goal: cfgNum(c, "glow_goal_php") || 5e3,
+      month: { people: month.people, total: round2(month.total) },
+      recent: recent.map((r) => ({ id: r.id, display: r.display, message: r.message, day: new Date(r.ts + 8 * 36e5).toISOString().slice(0, 10) })),
+      uses: "Contributions pay for SMS sign-up codes, AI practice, moderation and new free courses."
+    };
+  },
+  async "POST admin/support/hide"(c) {
+    need(c, STAFF);
+    const r = await c.db.run("UPDATE supporters SET hidden = 1 WHERE id = ?", clean(c.body.id, 60));
+    if (!r.meta.changes) fail("Not found", 404);
+    await audit(c, "glow_wall_hide", c.body.id, "");
+    return { ok: true };
+  },
+  // ───────── Circle Rage Room tiers ─────────
+  // Throws are only deducted when they are actually thrown (POST rage/spend, batched by the browser), so nothing is lost on refresh or tier switch.
+  async "GET rage/status"(c) {
+    const u = need(c);
+    const owned = Object.fromEntries((await c.db.all("SELECT tier, throws FROM rage_wallet WHERE user_id = ?", u.id)).map((r) => [r.tier, r.throws]));
+    const free = await freeAllowance(c, u);
+    return { tiers: rageTiers(c).map((t) => ({ ...t, owned: t.price ? owned[t.id] || 0 : free.left })), free, supporter: isSupporter(u) };
+  },
+  async "POST rage/buy"(c) {
+    const u = need(c);
+    await rate(c, "ragebuy:" + u.id, 10, 3600);
+    const t = rageTiers(c).find((x) => x.id === c.body.tier && x.price > 0) || fail("Pick a pack.");
+    const p = await c.db.insert("rage_purchases", { ts: now(), user_id: u.id, tier: t.id, throws: t.throws, price: t.price, credited: 0 });
+    return checkout(c, { ref_type: "rage", ref_id: p.id, amount: t.price, description: `Circle Rage Room ${t.name} pack (${t.throws} throws)`, back: "/rage.html?tier=" + t.id });
+  },
+  async "POST rage/spend"(c) {
+    const u = need(c);
+    await rate(c, "ragespend:" + u.id, 600, 3600);
+    const t = rageTiers(c).find((x) => x.id === c.body.tier) || fail("Unknown tier");
+    const want = Math.max(0, Math.min(50, Math.round(Number(c.body.count) || 0)));
+    if (!want) return { spent: 0 };
+    for (let tries = 0; tries < 4; tries++) {
+      if (!t.price) {
+        const total = cfgNum(c, "rage_free_daily") + (isSupporter(u) ? cfgNum(c, "rage_supporter_bonus") : 0);
+        const row2 = await c.db.first("SELECT used FROM rage_free WHERE user_id = ? AND day = ?", u.id, manilaDay());
+        const used = row2 ? row2.used : 0;
+        const n = Math.min(want, total - used);
+        if (n <= 0) return { spent: 0, left: 0 };
+        const r = row2 ? await c.db.run("UPDATE rage_free SET used = used + ? WHERE user_id = ? AND day = ? AND used = ?", n, u.id, manilaDay(), used) : await c.db.run("INSERT OR IGNORE INTO rage_free (user_id, day, used) VALUES (?, ?, ?)", u.id, manilaDay(), n);
+        if (r.meta.changes) return { spent: n, left: total - used - n };
+      } else {
+        const have = (await c.db.first("SELECT throws FROM rage_wallet WHERE user_id = ? AND tier = ?", u.id, t.id))?.throws || 0;
+        const n = Math.min(want, have);
+        if (n <= 0) return { spent: 0, left: 0 };
+        const r = await c.db.run("UPDATE rage_wallet SET throws = throws - ? WHERE user_id = ? AND tier = ? AND throws = ?", n, u.id, t.id, have);
+        if (r.meta.changes) return { spent: n, left: have - n };
+      }
+    }
+    fail("Busy, try again.", 409);
+  },
+  // ───────── Tier 2 teaching gigs ─────────
+  // Money flow: the mentee pays at booking; the mentor's commission is HELD until the mentee confirms the session,
+  // or gig_release_days after it (no dispute). Cancellations and upheld disputes void the commission and queue a refund for Finance.
+  async "GET gigs/list"(c) {
+    const u = needActive(c);
+    const kind = has(GIG_KINDS, c.query.kind) ? c.query.kind : "";
+    const q = clean(c.query.q, 60);
+    const rows = await c.db.all(`SELECT g.*, m.name, m.va_rank, m.account_type, m.role, m.hub, m.headline, m.years_experience FROM mentor_gigs g JOIN users m ON m.id = g.mentor_id
+      WHERE g.active = 1 AND ${TEACHER_OK} AND (?3 = '' OR g.kind = ?3)
+        AND (?4 = '' OR instr(lower(g.title || ' ' || g.description || ' ' || m.name), lower(?4)) > 0)
+      ORDER BY (g.rating_count > 0) DESC, (g.rating_sum * 1.0 / MAX(g.rating_count, 1)) DESC, g.bookings DESC, g.created_at DESC LIMIT 100`, ...teacherArgs(c), kind, q);
+    return { kinds: GIG_KINDS, cancel_hours: cfgNum(c, "gig_cancel_hours"), gigs: rows.map((g) => ({
+      id: g.id,
+      title: g.title,
+      kind: g.kind,
+      kind_label: GIG_KINDS[g.kind],
+      description: g.description,
+      price: g.price,
+      duration_min: g.duration_min,
+      bookings: g.bookings,
+      rating: g.rating_count ? Math.round(10 * g.rating_sum / g.rating_count) / 10 : null,
+      ratings: g.rating_count,
+      mine: g.mentor_id === u.id,
+      mentor: { id: g.mentor_id, name: g.name, rank_name: rankName(c, g.va_rank, g.account_type, g.role), hub: g.hub, headline: g.headline, years: g.years_experience }
+    })) };
+  },
+  async "GET gigs/mine"(c) {
+    const u = needActive(c);
+    const gigs = await c.db.all("SELECT * FROM mentor_gigs WHERE mentor_id = ? ORDER BY created_at DESC", u.id);
+    const sel = `b.*, m.name AS mentor_name, e.name AS mentee_name`;
+    const teaching = await c.db.all(`SELECT ${sel} FROM gig_bookings b JOIN users m ON m.id = b.mentor_id JOIN users e ON e.id = b.mentee_id
+      WHERE b.mentor_id = ? AND b.paid = 1 ORDER BY b.scheduled_at DESC LIMIT 100`, u.id);
+    const learning = await c.db.all(`SELECT ${sel} FROM gig_bookings b JOIN users m ON m.id = b.mentor_id JOIN users e ON e.id = b.mentee_id
+      WHERE b.mentee_id = ? AND b.paid = 1 ORDER BY b.scheduled_at DESC LIMIT 100`, u.id);
+    const earn = await c.db.first(`SELECT SUM(CASE WHEN status = 'unpaid' OR (status = 'paid_out' AND NOT EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent')) THEN net ELSE 0 END) unpaid,
+      SUM(CASE WHEN status = 'paid_out' AND EXISTS (SELECT 1 FROM payouts p WHERE p.id = payout_id AND p.status = 'sent') THEN net ELSE 0 END) paid,
+      SUM(CASE WHEN status = 'held' THEN net ELSE 0 END) held FROM transactions_ledger WHERE payee_id = ? AND type = 'commission' AND ref_type IN ('gig', 'module')`, u.id);
+    const hrs = cfgNum(c, "gig_cancel_hours"), rel = cfgNum(c, "gig_release_days");
+    const b = (x) => ({
+      id: x.id,
+      title: x.gig_title,
+      kind_label: GIG_KINDS[x.gig_kind] || x.gig_kind,
+      when: x.scheduled_at,
+      duration_min: x.duration_min,
+      status: x.status,
+      amount: x.amount,
+      note: x.note,
+      rating: x.rating,
+      review: x.review,
+      room: "https://meet.jit.si/" + x.room,
+      mentor: { id: x.mentor_id, name: x.mentor_name },
+      mentee: { id: x.mentee_id, name: x.mentee_name },
+      can_cancel_mentee: x.status === "confirmed" && x.scheduled_at - now() >= hrs * 36e5,
+      can_cancel_mentor: x.status === "confirmed" && x.scheduled_at > now(),
+      can_rate: x.status === "confirmed" && x.scheduled_at <= now(),
+      can_dispute: x.status === "confirmed" && x.scheduled_at <= now() && now() - x.scheduled_at < rel * 864e5
+    });
+    return {
+      can_teach: canTeach(c, u),
+      pro: isPro(c, u),
+      rank_ok: can(c, u, "mentor"),
+      mentor_pct: cfgNum(c, "gig_mentor_pct"),
+      min_price: cfgNum(c, "gig_min_price_php"),
+      kinds: GIG_KINDS,
+      cancel_hours: hrs,
+      release_days: rel,
+      gigs: gigs.map((g) => ({
+        id: g.id,
+        title: g.title,
+        kind: g.kind,
+        description: g.description,
+        price: g.price,
+        duration_min: g.duration_min,
+        active: !!g.active,
+        bookings: g.bookings,
+        rating: g.rating_count ? Math.round(10 * g.rating_sum / g.rating_count) / 10 : null
+      })),
+      teaching: teaching.map(b),
+      learning: learning.map(b),
+      earnings: { unpaid: round2(earn.unpaid || 0), paid: round2(earn.paid || 0), held: round2(earn.held || 0) }
+    };
+  },
+  async "POST gigs/save"(c) {
+    const b = c.body;
+    if (b.id && b.active === false && Object.keys(b).every((k) => ["id", "active"].includes(k))) {
+      const u2 = needActive(c);
+      const r = await c.db.run("UPDATE mentor_gigs SET active = 0 WHERE id = ? AND mentor_id = ?", b.id, u2.id);
+      if (!r.meta.changes) fail("Not your gig.", 403);
+      return { id: b.id };
+    }
+    const u = needTeacher(c);
+    await rate(c, "gigsave:" + u.id, 30, 3600);
+    const title = stripContacts(clean(b.title, 120));
+    if (title.length < 5) fail("Give your gig a clear title.");
+    const kind = has(GIG_KINDS, b.kind) ? b.kind : fail("Pick a gig type.");
+    const price = Math.round(Number(b.price));
+    const min = cfgNum(c, "gig_min_price_php");
+    if (!(price >= min && price <= 5e4)) fail(`Price must be between \u20B1${min} and \u20B150,000.`);
+    const duration = Math.round(Number(b.duration_min));
+    if (!(duration >= 15 && duration <= 480)) fail("Duration must be 15\u2013480 minutes.");
+    const row2 = { title, kind, description: stripContacts(clean(b.description, 1500)), price, duration_min: duration, active: b.active !== false };
+    const scan = heuristicScan(`${title} ${row2.description}`);
+    if (scan.rating === "danger") fail("This gig matches scam patterns (" + scan.flags.join(", ") + "). Mentors may not ask for extra fees, crypto, or off-platform contact.");
+    if (b.id) {
+      const r = await c.db.run(
+        "UPDATE mentor_gigs SET title=?, kind=?, description=?, price=?, duration_min=?, active=? WHERE id = ? AND mentor_id = ?",
+        row2.title,
+        row2.kind,
+        row2.description,
+        row2.price,
+        row2.duration_min,
+        row2.active ? 1 : 0,
+        b.id,
+        u.id
+      );
+      if (!r.meta.changes) fail("Not your gig.", 403);
+      return { id: b.id };
+    }
+    const g = await c.db.insert("mentor_gigs", { ...row2, mentor_id: u.id, created_at: now(), bookings: 0, rating_sum: 0, rating_count: 0 });
+    await c.db.run(`UPDATE users SET badges = json_insert(badges, '$[#]', 'Mentor') WHERE id = ? AND instr(badges, '"Mentor"') = 0`, u.id);
+    return { id: g.id };
+  },
+  async "POST gigs/book"(c) {
+    const u = needActive(c);
+    await rate(c, "gigbook:" + u.id, 20, 3600);
+    const g = await c.db.first(
+      `SELECT g.*, m.name AS mentor_name FROM mentor_gigs g JOIN users m ON m.id = g.mentor_id WHERE g.id = ?3 AND g.active = 1 AND ${TEACHER_OK}`,
+      ...teacherArgs(c),
+      c.body.gig_id
+    ) || fail("That gig is not available.", 404);
+    if (g.mentor_id === u.id) fail("You can't book your own gig.");
+    const when = Date.parse(c.body.scheduled_at) || fail("Pick a date and time.");
+    if (when < now() + 2 * 36e5) fail("Book at least 2 hours ahead so your mentor can prepare.");
+    if (when > now() + 90 * 864e5) fail("Book within the next 90 days.");
+    const end = when + g.duration_min * 6e4;
+    const clash = await c.db.first(`SELECT 1 FROM gig_bookings WHERE mentor_id = ? AND status IN ('confirmed', 'pending_payment') AND (paid = 1 OR ts > ?)
+      AND scheduled_at < ? AND scheduled_at + duration_min * 60000 > ?`, g.mentor_id, now() - 30 * 6e4, end, when);
+    if (clash) fail("Your mentor already has a session at that time. Please pick another slot.", 409);
+    const bk = await c.db.insert("gig_bookings", {
+      ts: now(),
+      gig_id: g.id,
+      mentor_id: g.mentor_id,
+      mentee_id: u.id,
+      scheduled_at: when,
+      note: stripContacts(clean(c.body.note, 600)),
+      status: "pending_payment",
+      amount: g.price,
+      paid: 0,
+      room: "tvc-gig-" + randHex(10),
+      gig_title: g.title,
+      gig_kind: g.kind,
+      duration_min: g.duration_min
+    });
+    return checkout(c, { ref_type: "gig", ref_id: bk.id, amount: g.price, description: `${GIG_KINDS[g.kind]} with ${g.mentor_name}: ${g.title}`, back: "/mentor.html?for=learning" });
+  },
+  async "POST gigs/complete"(c) {
+    const u = needActive(c);
+    const bk = await c.db.first("SELECT * FROM gig_bookings WHERE id = ? AND mentee_id = ? AND paid = 1 AND status = 'confirmed'", c.body.booking_id, u.id) || fail("Booking not found or already rated.", 404);
+    if (bk.scheduled_at > now()) fail("You can rate the session after it starts.");
+    if (!Number(c.body.rating)) fail("Choose 1\u20135 stars.");
+    const rating = Math.max(1, Math.min(5, Math.round(Number(c.body.rating))));
+    const r = await c.db.run("UPDATE gig_bookings SET status = 'completed', rating = ?, review = ? WHERE id = ? AND status = 'confirmed'", rating, stripContacts(clean(c.body.review, 600)), bk.id);
+    if (!r.meta.changes) fail("Already rated.", 409);
+    await recomputeRating(c, bk.gig_id);
+    await releaseCommission(c, bk.id);
+    await notify(c, bk.mentor_id, "gig", `${u.name} rated your session ${"\u2605".repeat(rating)}. Your earnings are released for the next payout.`, "/mentor.html#teaching");
+    return { ok: true };
+  },
+  async "POST gigs/cancel"(c) {
+    const u = needActive(c);
+    const bk = await c.db.first("SELECT * FROM gig_bookings WHERE id = ? AND paid = 1 AND status = 'confirmed' AND (mentee_id = ? OR mentor_id = ?)", c.body.booking_id, u.id, u.id) || fail("Booking not found.", 404);
+    const byMentor = bk.mentor_id === u.id;
+    if (bk.scheduled_at <= now()) fail('This session has already started. Use "Report a problem" instead.');
+    if (!byMentor && bk.scheduled_at - now() < cfgNum(c, "gig_cancel_hours") * 36e5) fail(`Mentees can cancel for a refund up to ${cfgNum(c, "gig_cancel_hours")} hours before the session. Message your mentor to reschedule.`);
+    const r = await c.db.run("UPDATE gig_bookings SET status = 'cancelled', cancelled_by = ? WHERE id = ? AND status = 'confirmed'", byMentor ? "mentor" : "mentee", bk.id);
+    if (!r.meta.changes) fail("Already changed.", 409);
+    await voidAndRefund(c, bk, `cancelled by the ${byMentor ? "mentor" : "mentee"}`);
+    await notify(c, byMentor ? bk.mentee_id : bk.mentor_id, "gig", `"${bk.gig_title}" was cancelled by the ${byMentor ? "mentor" : "mentee"}.${byMentor ? " You will be refunded in full." : ""}`, byMentor ? "/mentor.html?for=learning" : "/mentor.html#teaching");
+    return { ok: true, refund: true };
+  },
+  async "POST gigs/dispute"(c) {
+    const u = needActive(c);
+    const bk = await c.db.first("SELECT * FROM gig_bookings WHERE id = ? AND mentee_id = ? AND paid = 1 AND status = 'confirmed'", c.body.booking_id, u.id) || fail("Booking not found.", 404);
+    if (bk.scheduled_at > now()) fail("You can report a problem once the session time has started.");
+    if (now() - bk.scheduled_at > cfgNum(c, "gig_release_days") * 864e5) fail("Problems must be reported within " + cfgNum(c, "gig_release_days") + " days of the session.");
+    const reason = clean(c.body.reason, 400) || "No reason given";
+    await c.db.run("UPDATE gig_bookings SET status = 'disputed', dispute = ? WHERE id = ? AND status = 'confirmed'", reason, bk.id);
+    await c.db.insert("escalation_logs", {
+      ts: now(),
+      user_id: bk.mentor_id,
+      rule: "gig_dispute",
+      severity: "medium",
+      points: 0,
+      action: "review",
+      detail: `Booking ${bk.id} ("${bk.gig_title}", \u20B1${bk.amount}) disputed by ${u.name}: ${reason}`,
+      status: "open"
+    });
+    await notify(c, bk.mentor_id, "gig", `${u.name} reported a problem with "${bk.gig_title}". The Circle team will review it.`, "/mentor.html#teaching");
+    return { ok: true };
+  },
+  async "GET admin/gigs/disputes"(c) {
+    need(c, [...STAFF, ...FINANCE]);
+    return { disputes: await c.db.all(`SELECT b.id, b.gig_title, b.amount, b.scheduled_at, b.dispute, m.name AS mentor, e.name AS mentee FROM gig_bookings b
+      JOIN users m ON m.id = b.mentor_id JOIN users e ON e.id = b.mentee_id WHERE b.status = 'disputed' ORDER BY b.scheduled_at`) };
+  },
+  async "POST admin/gigs/resolve"(c) {
+    need(c, [...STAFF, ...FINANCE]);
+    const bk = await c.db.first("SELECT * FROM gig_bookings WHERE id = ? AND status = 'disputed'", c.body.booking_id) || fail("Disputed booking not found.", 404);
+    if (c.body.outcome === "release") {
+      await c.db.update("gig_bookings", bk.id, { status: "completed" });
+      await releaseCommission(c, bk.id);
+    } else if (c.body.outcome === "refund") {
+      await c.db.update("gig_bookings", bk.id, { status: "refunded" });
+      await voidAndRefund(c, bk, "dispute upheld: " + (bk.dispute || ""));
+    } else fail("Choose release or refund.");
+    await audit(c, "gig_dispute_" + c.body.outcome, bk.id, bk.dispute);
+    await notify(c, bk.mentee_id, "gig", c.body.outcome === "refund" ? `Your problem report for "${bk.gig_title}" was upheld. You will be refunded.` : `Your problem report for "${bk.gig_title}" was reviewed and closed.`, "/mentor.html?for=learning");
+    await notify(c, bk.mentor_id, "gig", c.body.outcome === "release" ? `The report on "${bk.gig_title}" was closed. Your earnings are released.` : `The report on "${bk.gig_title}" was upheld; the mentee is refunded.`, "/mentor.html#teaching");
+    return { ok: true };
+  }
+};
+MEMBERSHIP_ROUTES["GET ambassadors/board"] = async (c) => {
+  const u = needActive(c);
+  const mine = await c.db.first(`SELECT COUNT(*) total, SUM(va_rank >= 1) active FROM users WHERE referred_by = ? AND referred_by <> ''`, u.referral_code);
+  const app = await c.db.first("SELECT status, ts FROM creator_applications WHERE user_id = ? AND kind = 'ambassador' ORDER BY ts DESC LIMIT 1", u.id);
+  const board = await c.db.all(`SELECT a.id, a.name, a.hub, (SELECT COUNT(*) FROM users r WHERE r.referred_by = a.referral_code AND r.va_rank >= 1) active
+    FROM users a WHERE a.ambassador_until > ? AND a.status = 'active' AND a.account_type = 'va' ORDER BY active DESC, a.name LIMIT 10`, now());
+  const count = (await c.db.first("SELECT COUNT(*) n FROM users WHERE ambassador_until > ? AND status = 'active' AND account_type = 'va'", now())).n;
+  return {
+    ambassador: (u.ambassador_until || 0) > now(),
+    until: u.ambassador_until || 0,
+    eligible: u.account_type === "va",
+    application: app || null,
+    referral_code: u.referral_code,
+    referrals: { total: mine.total || 0, active: mine.active || 0 },
+    leaderboard: board,
+    spots_left: Math.max(0, cfgNum(c, "ambassador_cap") - count),
+    days: cfgNum(c, "ambassador_days")
+  };
+};
+async function autoReleaseGigs(c) {
+  const cutoff = now() - (cfgNum(c, "gig_release_days") || 3) * 864e5;
+  const due = await c.db.all("SELECT id FROM gig_bookings WHERE status = 'confirmed' AND paid = 1 AND scheduled_at < ?", cutoff);
+  for (const b of due) {
+    const r = await c.db.run("UPDATE gig_bookings SET status = 'completed' WHERE id = ? AND status = 'confirmed'", b.id);
+    if (r.meta.changes) await releaseCommission(c, b.id);
+  }
+  return due.length;
+}
+
+// src/payments.js
+var CONSULT_CLASH = `SELECT 1 FROM consultations WHERE practitioner_id = ?1 AND ABS(scheduled_at - ?2) < 3000000 AND id <> ?3 AND status NOT IN ('cancelled', 'canceled')
+  AND (paid = 1 OR ts > (unixepoch() - 1800) * 1000)`;
+var CONSULT_TAKEN = `SELECT 1 FROM consultations WHERE practitioner_id = ? AND ABS(scheduled_at - ?) < 3000000 AND id <> ? AND paid = 1 AND status NOT IN ('cancelled', 'canceled')`;
+var basic = (key) => "Basic " + btoa(key + ":");
+var PLATFORM_FEES = ["pro", "boost", "job_post", "unlock"];
+async function checkout(c, o) {
+  const meta = { ref_type: o.ref_type, ref_id: o.ref_id, user_id: c.user.id };
+  const currency = o.currency || "PHP";
+  if (PLATFORM_FEES.includes(o.ref_type) && Number(o.amount) === 0) {
+    await processPayment(c, { provider: "free", event_id: "free_" + uid(), amount: 0, currency, ...meta });
+    return { paid: true, free: true };
+  }
+  const back = (c.cfg.site_url || "") + (o.back || "/app.html");
+  if (c.env.DEV_MODE === "true" && !c.env.PAYMONGO_SECRET_KEY && !c.env.XENDIT_SECRET_KEY) {
+    await processPayment(c, { provider: "dev", event_id: "dev_" + uid(), amount: o.amount, currency, ...meta });
+    return { paid: true, dev: true };
+  }
+  if (currency === "PHP" && c.env.PAYMONGO_SECRET_KEY) {
+    const r = await fetch((c.env.DEV_MODE === "true" && c.env.PAYMONGO_API_URL || "https://api.paymongo.com") + "/v1/checkout_sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: basic(c.env.PAYMONGO_SECRET_KEY) },
+      body: JSON.stringify({ data: { attributes: {
+        line_items: [{ name: o.description, amount: Math.round(o.amount * 100), currency: "PHP", quantity: 1 }],
+        payment_method_types: o.methods || ["gcash", "paymaya", "grab_pay", "card"],
+        description: o.description,
+        send_email_receipt: true,
+        success_url: back + (back.includes("?") ? "&" : "?") + "paid=1",
+        cancel_url: back,
+        metadata: meta
+      } } })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      console.error("PayMongo", JSON.stringify(d));
+      fail("Could not start checkout. Please try again.", 502);
+    }
+    return { checkout_url: d.data.attributes.checkout_url };
+  }
+  if (c.env.XENDIT_SECRET_KEY) {
+    const r = await fetch("https://api.xendit.co/v2/invoices", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: basic(c.env.XENDIT_SECRET_KEY) },
+      body: JSON.stringify({
+        external_id: [o.ref_type, o.ref_id, c.user.id, uid().slice(0, 8)].join("|"),
+        amount: o.amount,
+        currency,
+        description: o.description,
+        payer_email: c.user.email,
+        success_redirect_url: back + "?paid=1",
+        failure_redirect_url: back
+      })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      console.error("Xendit", JSON.stringify(d));
+      fail("Could not create the invoice.", 502);
+    }
+    return { checkout_url: d.invoice_url };
+  }
+  fail("Payments are not configured yet.", 503);
+}
+async function processPayment(c, p) {
+  const { db } = c;
+  if (await db.first("SELECT 1 FROM transactions_ledger WHERE event_id = ? AND type = 'payment'", p.event_id)) return { duplicate: true };
+  const amount = Number(p.amount) || 0, cur = p.currency || "PHP", ts = now();
+  const payId = uid();
+  const stmts = [];
+  const commission = (payee, amt, reason, status = "unpaid") => {
+    amt = round2(amt);
+    if (!payee || amt <= 0) return 0;
+    stmts.push(db.insertStmt("transactions_ledger", {
+      id: uid(),
+      ts,
+      event_id: p.event_id,
+      provider: p.provider,
+      type: "commission",
+      ref_type: p.ref_type,
+      ref_id: p.ref_id,
+      payer_id: p.user_id,
+      payee_id: payee,
+      gross: amt,
+      fee: 0,
+      net: amt,
+      currency: cur,
+      status,
+      meta: { reason, payment: payId }
+    }));
+    return amt;
+  };
+  const addBadgeStmt = (badge) => db.stmt(`UPDATE users SET badges = json_insert(badges, '$[#]', ?) WHERE id = ? AND instr(badges, ?) = 0`, badge, p.user_id, JSON.stringify(badge));
+  let platform = amount, unmatched = "";
+  if (p.ref_type === "support") {
+    const it = await db.first("SELECT * FROM support_intents WHERE id = ? AND user_id = ?", p.ref_id, p.user_id);
+    const u = await db.first("SELECT name FROM users WHERE id = ?", p.user_id);
+    if (!it || !u) unmatched = "support intent or member not found";
+    else {
+      const days = cfgNum(c, "supporter_days") || 30;
+      const first = u.name.split(" ")[0], initial = (u.name.split(" ")[1] || "")[0];
+      stmts.push(db.stmt("UPDATE users SET supporter_until = MAX(supporter_until, ?) + ?, support_total = support_total + ? WHERE id = ?", now(), days * 864e5, amount, p.user_id), addBadgeStmt("Glow Keeper"));
+      stmts.push(db.insertStmt("supporters", { id: uid(), ts, user_id: p.user_id, amount, display: it.anonymous ? "A Glow Keeper" : first + (initial ? " " + initial + "." : ""), message: it.message || "", event_id: p.event_id, hidden: 0 }));
+    }
+  } else if (p.ref_type === "rage") {
+    const pu = await db.first("SELECT * FROM rage_purchases WHERE id = ? AND user_id = ? AND credited = 0", p.ref_id, p.user_id);
+    if (!pu) unmatched = "Rage Room purchase not found or already credited";
+    else stmts.push(
+      db.stmt("UPDATE rage_purchases SET credited = 1 WHERE id = ?", pu.id),
+      db.stmt("INSERT INTO rage_wallet (user_id, tier, throws) VALUES (?, ?, ?) ON CONFLICT(user_id, tier) DO UPDATE SET throws = throws + excluded.throws", p.user_id, pu.tier, pu.throws)
+    );
+  } else if (p.ref_type === "gig") {
+    const bk = await db.first("SELECT * FROM gig_bookings WHERE id = ? AND mentee_id = ?", p.ref_id, p.user_id);
+    if (!bk) unmatched = "gig booking not found";
+    else if (bk.paid) unmatched = "gig booking was already paid (duplicate payment; refund it)";
+    else {
+      platform = amount - commission(bk.mentor_id, amount * cfgNum(c, "gig_mentor_pct") / 100, "teaching gig", "held");
+      stmts.push(db.stmt("UPDATE gig_bookings SET paid = 1, status = 'confirmed' WHERE id = ?", bk.id));
+      stmts.push(db.stmt("UPDATE mentor_gigs SET bookings = bookings + 1 WHERE id = ?", bk.gig_id));
+      stmts.push(db.insertStmt("notifications", { id: uid(), user_id: bk.mentor_id, ts, type: "gig", text: `New booking: "${bk.gig_title}" on ${new Date(bk.scheduled_at + 8 * 36e5).toISOString().slice(0, 16).replace("T", " ")} (Manila)`, link: "/mentor.html#teaching", read: 0 }));
+    }
+  } else if (p.ref_type === "pro") {
+    const u = await db.first("SELECT pro_until FROM users WHERE id = ?", p.user_id);
+    if (!u) unmatched = "member not found";
+    else stmts.push(db.stmt("UPDATE users SET pro_until = MAX(pro_until, ?) + ? WHERE id = ?", now(), 30 * 864e5, p.user_id), addBadgeStmt("Pro"));
+  } else if (p.ref_type === "boost") {
+    if (!await db.first("SELECT 1 FROM posts WHERE id = ?", p.ref_id)) unmatched = "post not found";
+    else stmts.push(db.stmt("UPDATE posts SET boosted_until = MAX(boosted_until, ?) + ? WHERE id = ?", now(), 7 * 864e5, p.ref_id));
+  } else if (p.ref_type === "job_post") {
+    if (!await db.first("SELECT 1 FROM jobs WHERE id = ?", p.ref_id)) unmatched = "job post not found";
+    else stmts.push(db.stmt("UPDATE jobs SET status = 'live', ingested_at = ? WHERE id = ?", now(), p.ref_id));
+  } else if (p.ref_type === "unlock") {
+    const m = await db.first("SELECT status FROM matches_and_unlocks WHERE id = ?", p.ref_id);
+    if (!m) unmatched = "unlock not found";
+    else if (m.status === "unlocked") unmatched = "already unlocked (duplicate payment; refund it)";
+    else stmts.push(db.stmt("UPDATE matches_and_unlocks SET status = 'unlocked' WHERE id = ?", p.ref_id));
+  } else if (p.ref_type === "consult") {
+    const cons = await db.first("SELECT c.*, p.user_id AS prac_user FROM consultations c JOIN practitioners p ON p.id = c.practitioner_id WHERE c.id = ?", p.ref_id);
+    if (!cons) unmatched = "consultation not found";
+    else if (cons.paid) unmatched = "consultation already paid (duplicate payment; refund it)";
+    else if (await db.first(CONSULT_TAKEN, cons.practitioner_id, cons.scheduled_at, cons.id)) unmatched = "that time was booked by someone else first (refund it or agree another time)";
+    else {
+      const fee = round2(amount * cfgNum(c, "consult_platform_pct") / 100);
+      commission(cons.prac_user, amount - fee, "consultation");
+      platform = fee;
+      stmts.push(db.updateStmt("consultations", cons.id, { paid: 1, status: "confirmed", platform_fee: fee }));
+    }
+  } else if (p.ref_type === "module") {
+    const m = await db.first("SELECT m.*, t.user_id AS mentor_user FROM modules m JOIN mentors t ON t.id = m.mentor_id WHERE m.id = ?", p.ref_id);
+    const had = m && await db.first("SELECT 1 FROM transactions_ledger WHERE type = 'payment' AND ref_type = 'module' AND ref_id = ? AND payer_id = ? AND status = 'settled'", m.id, p.user_id);
+    if (!m) unmatched = "module not found";
+    else if (had) unmatched = "module already bought by this member (duplicate payment; refund it)";
+    else {
+      platform = amount - commission(m.mentor_user, amount * m.mentor_split_pct / 100, "module sale");
+      stmts.push(db.stmt("UPDATE modules SET sales = sales + 1 WHERE id = ?", m.id));
+      const buyer = await db.first("SELECT name FROM users WHERE id = ?", p.user_id);
+      const tell = (user_id, text, link) => stmts.push(db.insertStmt("notifications", { id: uid(), user_id, ts, type: "module", text, link, read: 0 }));
+      tell(m.mentor_user, `${buyer?.name || "A member"} bought "${m.title}". Send them the materials.`, "/profile.html?id=" + p.user_id);
+      tell(p.user_id, `You bought "${m.title}". Your mentor has been told to send the materials.`, "/profile.html?id=" + m.mentor_user);
+    }
+  } else if (p.ref_type === "squad") {
+    const sq = await db.first("SELECT * FROM squads WHERE id = ?", p.ref_id);
+    if (!sq) unmatched = "squad not found";
+    else {
+      const lead = commission(sq.leader_id, amount * cfgNum(c, "squad_leader_pct") / 100, "pod leader");
+      const members = sq.members.split(",").map((x) => x.trim()).filter(Boolean);
+      const each = members.reduce((a, m) => a + commission(m, amount * cfgNum(c, "squad_members_pct") / 100 / members.length, "squad member"), 0);
+      platform = amount - lead - each;
+    }
+  } else if (p.ref_type !== "studio") unmatched = "unknown payment type " + p.ref_type;
+  if (p.provider === "free") {
+    if (unmatched) fail("That is not available any more. Please refresh and try again.", 409);
+    await db.batch(stmts);
+    return { ok: true };
+  }
+  if (unmatched) {
+    stmts.length = 0;
+    platform = 0;
+    stmts.push(db.insertStmt("platform_requests", {
+      id: uid(),
+      ts,
+      type: "payment_review",
+      user_id: p.user_id || "",
+      name: "Payment needs review",
+      email: "",
+      company: p.provider,
+      tier: p.ref_type,
+      budget: `${cur} ${amount}`,
+      details: `Payment ${p.event_id} for ${p.ref_type} ${p.ref_id}: ${unmatched}`,
+      status: "new"
+    }));
+  }
+  stmts.unshift(db.insertStmt("transactions_ledger", {
+    id: payId,
+    ts,
+    event_id: p.event_id,
+    provider: p.provider,
+    type: "payment",
+    ref_type: p.ref_type,
+    ref_id: p.ref_id,
+    payer_id: p.user_id,
+    gross: amount,
+    fee: 0,
+    net: amount,
+    currency: cur,
+    status: unmatched ? "needs_review" : "settled",
+    meta: { raw_id: p.raw_id || "", issue: unmatched }
+  }));
+  const payer = await db.first("SELECT referred_by FROM users WHERE id = ?", p.user_id);
+  if (payer?.referred_by && platform > 0 && p.ref_type !== "support") {
+    const ref = await db.first("SELECT id FROM users WHERE referral_code = ? AND account_type <> 'host'", payer.referred_by);
+    if (ref && ref.id !== p.user_id) commission(ref.id, platform * cfgNum(c, "referral_pct") / 100, "referral", p.ref_type === "gig" ? "held" : "unpaid");
+  }
+  try {
+    await db.batch(stmts);
+  } catch (e) {
+    if (/UNIQUE/i.test(String(e.message))) return { duplicate: true };
+    throw e;
+  }
+  await audit(c, "payment_" + p.ref_type, p.ref_id, `${cur} ${amount} via ${p.provider}${unmatched ? " \xB7 NEEDS REVIEW: " + unmatched : ""}`);
+  return unmatched ? { ok: true, needs_review: unmatched } : { ok: true };
+}
+async function runPayouts(c) {
+  const { db } = c;
+  await autoReleaseGigs(c);
+  const groups = await db.all(`SELECT l.payee_id, l.currency, SUM(l.net) AS gross, COUNT(*) AS n FROM transactions_ledger l JOIN users u ON u.id = l.payee_id
+    WHERE l.type = 'commission' AND l.status = 'unpaid' AND u.status NOT IN ('banned', 'suspended') AND u.account_type <> 'host' GROUP BY l.payee_id, l.currency HAVING SUM(l.net) > 0`);
+  const today = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
+  const done = [];
+  for (const g of groups) {
+    const payee = await db.first("SELECT * FROM users WHERE id = ?", g.payee_id);
+    if (!payee) continue;
+    const gross = round2(g.gross), rate2 = payee.ewt_rate ?? (Number(c.cfg.ewt_rate_default) || 0.05);
+    const ewt = round2(gross * rate2), net = round2(gross - ewt);
+    const po = { id: uid(), date: today, payee_id: payee.id, currency: g.currency, gross, ewt_rate: rate2, ewt, net, status: "processing" };
+    const claim = await db.batch([
+      db.insertStmt("payouts", po),
+      db.stmt("UPDATE transactions_ledger SET status = 'paid_out', payout_id = ? WHERE type = 'commission' AND status = 'unpaid' AND payee_id = ? AND currency = ?", po.id, payee.id, g.currency),
+      db.insertStmt("transactions_ledger", {
+        id: uid(),
+        ts: now(),
+        event_id: "payout_" + po.id,
+        provider: "internal",
+        type: "payout",
+        ref_type: "payout",
+        ref_id: po.id,
+        payee_id: payee.id,
+        gross,
+        fee: ewt,
+        net,
+        currency: g.currency,
+        status: "processing"
+      })
+    ]);
+    if (!claim[1].meta.changes) {
+      await db.run("DELETE FROM payouts WHERE id = ?", po.id);
+      continue;
+    }
+    let file = "";
+    try {
+      file = await form2307(c, po, payee);
+    } catch (e) {
+      console.error("2307", e);
+    }
+    const ref = await disburse(c, po, payee);
+    await db.update("payouts", po.id, { status: ref ? "sent" : "pending_manual", provider_ref: ref, form2307_file: file });
+    done.push({ payee: payee.name, gross, ewt, net, currency: g.currency });
+  }
+  return { payouts: done };
+}
+async function disburse(c, po, payee) {
+  if (!c.env.XENDIT_SECRET_KEY || po.currency !== "PHP") return "";
+  const r = await fetch("https://api.xendit.co/v2/payouts", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: basic(c.env.XENDIT_SECRET_KEY), "idempotency-key": po.id },
+    body: JSON.stringify({
+      reference_id: po.id,
+      channel_code: "PH_GCASH",
+      amount: po.net,
+      currency: "PHP",
+      description: "The Virtual Circle payout " + po.date,
+      channel_properties: { account_holder_name: payee.name, account_number: (payee.payout_account || payee.mobile).replace("+63", "0") }
+    })
+  });
+  return r.ok ? (await r.json()).id || "sent" : "";
+}
+async function form2307(c, po, payee) {
+  const d = /* @__PURE__ */ new Date();
+  const q = Math.floor(d.getUTCMonth() / 3);
+  const fmt = (x) => `${String(x.getUTCMonth() + 1).padStart(2, "0")}/${String(x.getUTCDate()).padStart(2, "0")}/${x.getUTCFullYear()}`;
+  const from = fmt(new Date(Date.UTC(d.getUTCFullYear(), q * 3, 1))), to = fmt(new Date(Date.UTC(d.getUTCFullYear(), q * 3 + 3, 0)));
+  const money = (n) => po.currency + " " + Number(n).toFixed(2);
+  const lines = [
+    [18, "BIR Form No. 2307"],
+    [11, "Certificate of Creditable Tax Withheld at Source"],
+    [10, ""],
+    [10, `For the period: ${from} to ${to}`],
+    [10, ""],
+    [12, "Part I - Payee Information"],
+    [10, `TIN: ${payee.tin || "NOT ON FILE"}`],
+    [10, `Name: ${payee.name}`],
+    [10, `Address: ${payee.address || "-"}`],
+    [10, ""],
+    [12, "Part II - Payor Information"],
+    [10, `TIN: ${c.cfg.company_tin}`],
+    [10, `Name: ${c.cfg.company_name}`],
+    [10, `Address: ${c.cfg.company_address}`],
+    [10, ""],
+    [12, "Part III - Details of Income Payment and Tax Withheld"],
+    [10, `Income payment: Commission / professional fee   ATC: ${po.ewt_rate >= 0.1 ? "WI011" : "WI010"}`],
+    [10, `Payout date: ${po.date}`],
+    [10, `Amount of income payment: ${money(po.gross)}`],
+    [10, `Rate: ${Math.round(po.ewt_rate * 100)}%`],
+    [10, `Tax withheld: ${money(po.ewt)}`],
+    [10, `Net paid: ${money(po.net)}`],
+    [10, ""],
+    [9, `Reference: payout ${po.id}`],
+    [9, "System-generated. To be reviewed and signed by the payor's authorised representative / CPA before release."]
+  ];
+  if (storageMode(c) === "none") return "";
+  return putFile(c, { folder: "bir-2307", name: `2307-${po.date}-${payee.name.replace(/\W+/g, "_")}-${po.id.slice(0, 8)}.pdf`, bytes: simplePdf(lines), contentType: "application/pdf" });
+}
+function simplePdf(lines) {
+  const esc = (s) => String(s).replace(/[^\x20-\x7e]/g, "?").replace(/([\\()])/g, "\\$1");
+  let y = 790;
+  const ops = ["BT"];
+  for (const [size, text] of lines) {
+    ops.push(`/F1 ${size} Tf 1 0 0 1 56 ${y} Tm (${esc(text)}) Tj`);
+    y -= size + 8;
+  }
+  ops.push("ET");
+  const stream = ops.join("\n");
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    `<< /Length ${stream.length} >>
+stream
+${stream}
+endstream`
+  ];
+  let out = "%PDF-1.4\n";
+  const offs = [];
+  objs.forEach((o, i) => {
+    offs.push(out.length);
+    out += `${i + 1} 0 obj
+${o}
+endobj
+`;
+  });
+  const xref = out.length;
+  out += `xref
+0 ${objs.length + 1}
+0000000000 65535 f 
+` + offs.map((o) => String(o).padStart(10, "0") + " 00000 n \n").join("");
+  out += `trailer
+<< /Size ${objs.length + 1} /Root 1 0 R >>
+startxref
+${xref}
+%%EOF`;
+  return new TextEncoder().encode(out);
+}
+
+// src/social.js
+var proFree = (c) => cfgNum(c, "pro_price_php") === 0;
+var isPro = (c, u) => !!u && (proFree(c) || (u.pro_until || 0) > now());
+var proCutoff = (c) => proFree(c) ? -1 : now();
+function can(c, u, priv) {
+  if (!u) return false;
+  if (STAFF.includes(u.role)) return true;
+  return (u.va_rank || 0) >= (cfgJson(c, "rank_privileges", {})[priv] ?? 99);
+}
+function needPriv(c, priv, msg) {
+  const u = needActive(c);
+  if (!can(c, u, priv)) fail(msg || "Your verification rank does not include this yet. Raise your rank from your dashboard.", 403);
+  return u;
+}
+async function notify(c, userId, type, text, link = "") {
+  if (!userId || c.user && userId === c.user.id) return;
+  await c.db.insert("notifications", { ts: now(), user_id: userId, type, text: clean(text, 240), link, read: 0 });
+}
+var authorSql = "u.id AS author_id, u.name AS author_name, u.va_rank AS author_rank, u.account_type AS author_type, u.role AS author_role, u.supporter_until AS author_supporter_until, u.ambassador_until AS author_ambassador_until, u.pro_until AS author_pro_until, u.hub AS author_hub, u.headline AS author_headline";
+var author = (r, c) => ({ id: r.author_id, name: r.author_name, rank: r.author_rank || 0, rank_name: rankName(c, r.author_rank, r.author_type, r.author_role), pro: (r.author_pro_until || 0) > now(), supporter: (r.author_supporter_until || 0) > now(), ambassador: (r.author_ambassador_until || 0) > now(), host: r.author_type === "host", hub: r.author_hub, headline: r.author_headline });
+var rankName = (c, r, type, role) => role === "host" || type === "host" ? "Circle Host \xB7 AI" : STAFF.includes(role) ? "Circle Team" : type === "client" ? (r || 0) >= 1 ? "Verified Client" : "Client" : cfgJson(c, "rank_names", {})[String(r || 0)] || "Member";
+async function canDm(c, a, b) {
+  const other = a === c.user.id ? b : a;
+  const q = await c.db.first(`SELECT
+    (SELECT 1 FROM connections WHERE status = 'accepted' AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))) con,
+    (SELECT 1 FROM bff_matches WHERE status = 'active' AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))) bff,
+    (SELECT 1 FROM matches_and_unlocks WHERE status = 'unlocked' AND ((client_id = ?1 AND va_id = ?2) OR (client_id = ?2 AND va_id = ?1))) unl,
+    (SELECT 1 FROM job_applications ja JOIN jobs j ON j.id = ja.job_id WHERE (ja.user_id = ?1 AND j.posted_by = ?2) OR (ja.user_id = ?2 AND j.posted_by = ?1)) app,
+    (SELECT 1 FROM users WHERE id = ?3 AND status = 'active') other_active,
+    (SELECT 1 FROM users WHERE id = ?3 AND account_type = 'host') other_host`, a, b, other);
+  if (q.other_host) return false;
+  if (q.con || q.bff || q.unl || q.app) return true;
+  return !!(q.other_active && can(c, c.user, "dm_anyone"));
+}
+var TOPICS = {
+  difficult_client: { label: "Difficult or abusive client", re: /(yell|shout|rude|abusive|toxic|angry|scream|insult)\w*.{0,30}(client|boss)|(client|boss).{0,30}(yell|shout|rude|abusive|toxic|scream|insult)/i },
+  unpaid: { label: "Unpaid or late payment", re: /(not|never|haven'?t|hasn'?t|didn'?t)( been| get| got)? paid|unpaid|late payment|withh[eo]ld|still waiting for (my )?(pay|salary|payment)/i },
+  burnout: { label: "Burnout & exhaustion", re: /burn(ed|t)? ?out|exhausted|so tired|can'?t anymore|drained|pagod/i },
+  sleep: { label: "Night-shift sleep problems", re: /can'?t sleep|insomnia|no sleep|sleep schedule|puyat|body clock/i },
+  first_client: { label: "Landing my first client", re: /first client|no clients? yet|can'?t get hired|rejected again|no (job|work) yet/i },
+  scammed: { label: "Got scammed", re: /(got|been|was) scammed|scammer|fake (job|client|agency)|lost (my )?money/i },
+  termination: { label: "Lost a client / terminated", re: /(got |was )?(fired|terminated|let go|laid off)|contract ended|lost (my |a )?client/i },
+  imposter: { label: "Imposter syndrome", re: /imposter|not good enough|feel like a fraud|doubt myself/i },
+  rates: { label: "Raising my rates", re: /raise (my )?rates?|underpaid|negotiat|lowball/i },
+  isolation: { label: "Loneliness & isolation", re: /lonely|so alone|isolated|no one to talk|walang kausap/i },
+  balance: { label: "Family & work balance", re: /\b(kids|family|anak)\b.{0,40}(work|shift|client)|work.?life balance/i }
+};
+var detectTopics = (text) => Object.entries(TOPICS).filter(([, t]) => t.re.test(text)).map(([id]) => id);
+async function autoMatch(c, user, topic, mode) {
+  const made = [];
+  const exists = (a, b) => c.db.first("SELECT 1 FROM bff_matches WHERE topic = ? AND ((a = ? AND b = ?) OR (a = ? AND b = ?))", topic, a, b, b, a);
+  const pick2 = (m) => c.db.first(`SELECT s.user_id, u.name FROM struggles s JOIN users u ON u.id = s.user_id
+    WHERE s.topic = ? AND s.mode = ? AND s.active = 1 AND s.user_id <> ? AND u.status = 'active'
+      AND NOT EXISTS (SELECT 1 FROM bff_matches x WHERE x.topic = s.topic AND ((x.a = s.user_id AND x.b = ?) OR (x.b = s.user_id AND x.a = ?)))
+    ORDER BY (u.hub = ?) DESC, u.va_rank DESC, (SELECT COUNT(*) FROM bff_matches y WHERE y.b = s.user_id AND y.status = 'active') ASC, s.ts ASC LIMIT 1`, topic, m, user.id, user.id, user.id, user.hub || "");
+  const label = TOPICS[topic].label;
+  const link = async (a, b, kind, otherName, selfName) => {
+    if (await exists(a, b)) return;
+    await c.db.insert("bff_matches", { ts: now(), a, b, topic, kind, status: "active" });
+    const ch = encodeURIComponent(dmId(a, b));
+    const msg = kind === "mentor" ? `found someone who has been through "${label}"` : `found someone going through "${label}" too`;
+    await c.db.insert("notifications", { ts: now(), user_id: a, type: "bff", text: `Circle BFF ${msg}: ${kind === "mentor" ? otherName : otherName}. Say hi \u{1F49B}`, link: "/messages.html#" + ch, read: 0 });
+    await c.db.insert("notifications", { ts: now(), user_id: b, type: "bff", text: `Circle BFF: ${selfName} ${kind === "mentor" ? "is going through" : "is also going through"} "${label}". You can help each other \u{1F49B}`, link: "/messages.html#" + ch, read: 0 });
+    made.push({ with: otherName, kind });
+  };
+  if (mode === "going_through") {
+    const helper = await pick2("been_through");
+    if (helper) await link(user.id, helper.user_id, "mentor", helper.name, user.name);
+    const peer = await pick2("going_through");
+    if (peer) await link(user.id, peer.user_id, "peer", peer.name, user.name);
+  } else {
+    const seeker = await c.db.first(`SELECT s.user_id, u.name FROM struggles s JOIN users u ON u.id = s.user_id WHERE s.topic = ? AND s.mode = 'going_through' AND s.active = 1 AND s.user_id <> ? AND u.status = 'active'
+      AND NOT EXISTS (SELECT 1 FROM bff_matches x WHERE x.topic = s.topic AND x.a = s.user_id AND x.kind = 'mentor') ORDER BY s.ts ASC LIMIT 1`, topic, user.id);
+    if (seeker) await link(seeker.user_id, user.id, "mentor", user.name, seeker.name);
+  }
+  return made;
+}
+async function courseProgress(c, userId, courseId) {
+  return c.db.first(`SELECT (SELECT COUNT(*) FROM lessons WHERE course_id = ?1) total,
+    (SELECT COUNT(*) FROM lesson_progress WHERE user_id = ?2 AND course_id = ?1 AND passed = 1) passed`, courseId, userId);
+}
+var canAuthor = (c, u) => can(c, u, "create_courses");
+function cleanSlides(x) {
+  return (Array.isArray(x) ? x : []).slice(0, 40).map((s) => ({ title: clean(s.title, 120), body: clean(s.body, 2e3).replace(/\\n/g, "\n") })).filter((s) => s.title || s.body);
+}
+function cleanQuiz(x) {
+  return (Array.isArray(x) ? x : []).slice(0, 30).map((q) => {
+    const choices = (Array.isArray(q.choices) ? q.choices : []).map((ch) => clean(ch, 200)).filter(Boolean).slice(0, 6);
+    return { q: clean(q.q, 300), choices, answer: Math.max(0, Math.min(choices.length - 1, Number(q.answer) || 0)), explain: clean(q.explain, 400) };
+  }).filter((q) => q.q && q.choices.length >= 2);
+}
+var SOCIAL_ROUTES = {
+  // ───────── Feed ─────────
+  async "GET feed"(c) {
+    const u = needActive(c);
+    const q = c.query;
+    const before = Number(q.before) || now() + 1;
+    const filters = [];
+    const args = [before];
+    if (q.hub) {
+      filters.push("p.hub = ?");
+      args.push(clean(q.hub, 40));
+    }
+    if (q.tag) {
+      filters.push("instr(' ' || p.tags || ' ', ' ' || ? || ' ') > 0");
+      args.push(clean(q.tag, 40).toLowerCase().replace(/^#/, ""));
+    }
+    if (q.user) {
+      filters.push("p.user_id = ?");
+      args.push(clean(q.user, 60));
+    }
+    if (q.kind) {
+      filters.push("p.kind = ?");
+      args.push(clean(q.kind, 20));
+    }
+    const rows = await c.db.all(`SELECT p.*, ${authorSql}, r.type AS my_reaction FROM posts p JOIN users u ON u.id = p.user_id
+      LEFT JOIN reactions r ON r.post_id = p.id AND r.user_id = ? WHERE p.removed = 0 AND p.ts < ? ${filters.map((f) => "AND " + f).join(" ")}
+      ORDER BY p.ts DESC LIMIT 20`, u.id, ...args);
+    const boosted = !q.before && !q.user && !q.tag ? await c.db.all(`SELECT p.*, ${authorSql}, r.type AS my_reaction FROM posts p JOIN users u ON u.id = p.user_id
+      LEFT JOIN reactions r ON r.post_id = p.id AND r.user_id = ? WHERE p.removed = 0 AND p.boosted_until > ? ORDER BY random() LIMIT 1`, u.id, now()) : [];
+    const map = (p) => ({
+      id: p.id,
+      ts: p.ts,
+      kind: p.kind,
+      text: p.text,
+      hub: p.hub,
+      tags: p.tags ? p.tags.split(" ") : [],
+      reactions: p.reactions,
+      comments: p.comments,
+      boosted: p.boosted_until > now(),
+      my_reaction: p.my_reaction || null,
+      mine: p.user_id === u.id,
+      author: author(p, c)
+    });
+    return { boosted: boosted.map(map), posts: rows.filter((p) => !boosted.some((b) => b.id === p.id)).map(map), next: rows.length === 20 ? rows[rows.length - 1].ts : null };
+  },
+  async "POST feed/post"(c) {
+    const u = needPriv(c, "post_feed");
+    await rate(c, "post:" + u.id, 20, 3600);
+    if (u.muted_until > now()) fail("You are muted for 24 hours after a safety flag.", 403);
+    const kind = ["post", "win", "question", "struggle", "tip"].includes(c.body.kind) ? c.body.kind : "post";
+    const text = cleanText(c.body.text, 3e3).replace(/\\n/g, "\n");
+    if (text.length < 2) fail("Write something first.");
+    const s = await screenText(c, u, text);
+    const tags = [...new Set((s.text.match(/#[\p{L}\p{N}_]{2,30}/gu) || []).map((t) => t.slice(1).toLowerCase()))].slice(0, 8).join(" ");
+    const p = await c.db.insert("posts", { ts: now(), user_id: u.id, kind, text: s.text, hub: clean(c.body.hub, 40), tags, reactions: 0, comments: 0, boosted_until: 0, removed: 0 });
+    const topics = detectTopics(text);
+    return { id: p.id, flagged: s.flagged, action: s.action, bff_suggest: topics.map((t) => ({ id: t, label: TOPICS[t].label })) };
+  },
+  async "POST feed/react"(c) {
+    const u = needActive(c);
+    const p = await c.db.first("SELECT id, user_id FROM posts WHERE id = ? AND removed = 0", c.body.post_id) || fail("Post not found", 404);
+    const type = ["glow", "hug", "haha", "wow", "salute"].includes(c.body.type) ? c.body.type : "glow";
+    const had = await c.db.first("SELECT type FROM reactions WHERE post_id = ? AND user_id = ?", p.id, u.id);
+    if (had && had.type === type) {
+      await c.db.batch([c.db.stmt("DELETE FROM reactions WHERE post_id = ? AND user_id = ?", p.id, u.id), c.db.stmt("UPDATE posts SET reactions = reactions - 1 WHERE id = ?", p.id)]);
+      return { my_reaction: null, reactions: (await c.db.first("SELECT reactions FROM posts WHERE id = ?", p.id)).reactions };
+    }
+    if (had) await c.db.run("UPDATE reactions SET type = ?, ts = ? WHERE post_id = ? AND user_id = ?", type, now(), p.id, u.id);
+    else {
+      await c.db.batch([c.db.insertStmt("reactions", { post_id: p.id, user_id: u.id, type, ts: now() }), c.db.stmt("UPDATE posts SET reactions = reactions + 1 WHERE id = ?", p.id)]);
+      await notify(c, p.user_id, "reaction", `${u.name} reacted to your post`, "/feed.html#" + p.id);
+    }
+    return { my_reaction: type, reactions: (await c.db.first("SELECT reactions FROM posts WHERE id = ?", p.id)).reactions };
+  },
+  async "GET feed/comments"(c) {
+    needActive(c);
+    const rows = await c.db.all(`SELECT cm.id, cm.ts, cm.text, ${authorSql} FROM comments cm JOIN users u ON u.id = cm.user_id WHERE cm.post_id = ? ORDER BY cm.ts LIMIT 200`, clean(c.query.post_id, 60));
+    return { comments: rows.map((r) => ({ id: r.id, ts: r.ts, text: r.text, author: author(r, c) })) };
+  },
+  async "POST feed/comment"(c) {
+    const u = needPriv(c, "post_feed");
+    await rate(c, "cmt:" + u.id, 60, 3600);
+    if (u.muted_until > now()) fail("You are muted for 24 hours after a safety flag.", 403);
+    const p = await c.db.first("SELECT id, user_id FROM posts WHERE id = ? AND removed = 0", c.body.post_id) || fail("Post not found", 404);
+    const text = cleanText(c.body.text, 1200);
+    if (!text) fail("Write a comment first.");
+    const s = await screenText(c, u, text);
+    await c.db.batch([c.db.insertStmt("comments", { id: uid(), post_id: p.id, ts: now(), user_id: u.id, text: s.text }), c.db.stmt("UPDATE posts SET comments = comments + 1 WHERE id = ?", p.id)]);
+    await notify(c, p.user_id, "comment", `${u.name} commented: "${s.text.slice(0, 80)}"`, "/feed.html#" + p.id);
+    return { ok: true, flagged: s.flagged };
+  },
+  async "POST feed/remove"(c) {
+    const u = needActive(c);
+    const p = await c.db.first("SELECT * FROM posts WHERE id = ?", c.body.id) || fail("Post not found", 404);
+    if (p.user_id !== u.id && !STAFF.includes(u.role)) fail("Not your post.", 403);
+    await c.db.update("posts", p.id, { removed: 1 });
+    if (p.user_id !== u.id) await audit(c, "post_remove", p.id, p.text.slice(0, 120));
+    return { ok: true };
+  },
+  async "POST feed/boost"(c) {
+    const u = needActive(c);
+    const p = await c.db.first("SELECT * FROM posts WHERE id = ? AND user_id = ? AND removed = 0", c.body.post_id, u.id) || fail("You can only boost your own posts.", 404);
+    if (!cfgNum(c, "boost_fee_php") && await c.db.first("SELECT 1 FROM posts WHERE user_id = ? AND removed = 0 AND boosted_until > ?", u.id, now())) fail("You already have a boosted post. You can boost another when its 7 days are over.", 409);
+    return checkout(c, { ref_type: "boost", ref_id: p.id, amount: cfgNum(c, "boost_fee_php"), description: "Boost a post for 7 days", back: "/feed.html" });
+  },
+  // ───────── Profiles & connections ─────────
+  async "GET profile"(c) {
+    const me = needActive(c);
+    const id = clean(c.query.id, 60) || me.id;
+    const u = await c.db.first("SELECT * FROM users WHERE id = ? AND status IN ('active','kyc_review')", id) || fail("Member not found", 404);
+    const con = await c.db.first("SELECT * FROM connections WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", me.id, id, id, me.id);
+    const counts = await c.db.first(`SELECT (SELECT COUNT(*) FROM posts WHERE user_id = ?1 AND removed = 0) posts,
+      (SELECT COUNT(*) FROM connections WHERE status = 'accepted' AND (a = ?1 OR b = ?1)) connections`, id);
+    const certs = await c.db.all("SELECT ce.ts, co.title FROM certificates ce JOIN courses co ON co.id = ce.course_id WHERE ce.user_id = ? ORDER BY ce.ts DESC", id);
+    return {
+      profile: { ...cardUser(u), rank_name: rankName(c, u.va_rank, u.account_type, u.role), joined: u.created_at, account_type: u.account_type, host: u.account_type === "host", ambassador: (u.ambassador_until || 0) > now() },
+      counts,
+      certificates: certs,
+      me: id === me.id,
+      can_dm: id !== me.id && await canDm(c, me.id, id),
+      connection: con ? { status: con.status, outgoing: con.a === me.id } : null
+    };
+  },
+  async "POST profile/headline"(c) {
+    const u = need(c);
+    await c.db.update("users", u.id, { headline: clean(c.body.headline, 120) });
+    return { ok: true };
+  },
+  async "POST connect/request"(c) {
+    const u = needActive(c);
+    await rate(c, "con:" + u.id, 50, 86400);
+    const other = await c.db.first("SELECT id, name FROM users WHERE id = ? AND status = 'active'", c.body.user_id) || fail("Member not found", 404);
+    if (other.id === u.id) fail("That's you \u{1F642}");
+    if (await c.db.first("SELECT 1 FROM users WHERE id = ? AND account_type = 'host'", other.id)) fail("Circle Hosts are AI helpers, so they can't connect. Connect with the VAs who reply to them!");
+    const back = await c.db.first("SELECT status FROM connections WHERE a = ? AND b = ?", other.id, u.id);
+    if (back) {
+      await c.db.run("UPDATE connections SET status = 'accepted', ts = ? WHERE a = ? AND b = ?", now(), other.id, u.id);
+      await notify(c, other.id, "connect", `${u.name} accepted your connection`, "/profile.html?id=" + u.id);
+      return { status: "accepted" };
+    }
+    const r = await c.db.run("INSERT OR IGNORE INTO connections (a, b, status, ts) VALUES (?, ?, 'pending', ?)", u.id, other.id, now());
+    if (r.meta.changes) await notify(c, other.id, "connect", `${u.name} wants to connect`, "/connections.html");
+    return { status: "pending" };
+  },
+  async "POST connect/respond"(c) {
+    const u = needActive(c);
+    const req = await c.db.first("SELECT * FROM connections WHERE a = ? AND b = ? AND status = 'pending'", c.body.user_id, u.id) || fail("Request not found", 404);
+    if (c.body.accept) {
+      await c.db.run("UPDATE connections SET status = 'accepted', ts = ? WHERE a = ? AND b = ?", now(), req.a, u.id);
+      await notify(c, req.a, "connect", `${u.name} accepted your connection`, "/profile.html?id=" + u.id);
+    } else await c.db.run("DELETE FROM connections WHERE a = ? AND b = ?", req.a, u.id);
+    return { ok: true };
+  },
+  async "POST connect/remove"(c) {
+    const u = needActive(c);
+    await c.db.run("DELETE FROM connections WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", u.id, c.body.user_id, c.body.user_id, u.id);
+    return { ok: true };
+  },
+  async "GET connect/list"(c) {
+    const u = needActive(c);
+    const sel = `u.id, u.name, u.account_type, u.role, u.supporter_until, u.hub, u.tier, u.va_rank, u.headline, u.pro_until, u.skills, u.bio, u.rate, u.sim_score, u.badges, u.region, u.years_experience`;
+    const connections = await c.db.all(`SELECT ${sel} FROM connections x JOIN users u ON u.id = CASE WHEN x.a = ?1 THEN x.b ELSE x.a END WHERE x.status = 'accepted' AND (x.a = ?1 OR x.b = ?1) ORDER BY u.name`, u.id);
+    const incoming = await c.db.all(`SELECT ${sel} FROM connections x JOIN users u ON u.id = x.a WHERE x.b = ? AND x.status = 'pending' ORDER BY x.ts DESC`, u.id);
+    const suggestions = await c.db.all(`SELECT ${sel} FROM users u WHERE u.status = 'active' AND u.account_type <> 'host' AND u.id <> ?1
+      AND NOT EXISTS (SELECT 1 FROM connections x WHERE (x.a = ?1 AND x.b = u.id) OR (x.b = ?1 AND x.a = u.id))
+      ORDER BY (u.hub = ?2) DESC, (u.tier = ?3) DESC, u.va_rank DESC, u.last_seen DESC LIMIT 8`, u.id, u.hub || "", u.tier || "");
+    const card = (x) => ({ ...cardUser(x), rank_name: rankName(c, x.va_rank, x.account_type, x.role) });
+    return { connections: connections.map(card), incoming: incoming.map(card), suggestions: suggestions.map(card) };
+  },
+  // ───────── Notifications ─────────
+  async "GET notifications"(c) {
+    const u = need(c);
+    const list = await c.db.all("SELECT id, ts, type, text, link, read FROM notifications WHERE user_id = ? ORDER BY ts DESC LIMIT 40", u.id);
+    const unread = (await c.db.first("SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND read = 0", u.id)).n;
+    return { notifications: list, unread };
+  },
+  async "POST notifications/read"(c) {
+    const u = need(c);
+    await c.db.run("UPDATE notifications SET read = 1 WHERE user_id = ? AND read = 0", u.id);
+    return { ok: true };
+  },
+  // ───────── Direct messages ─────────
+  async "GET dm/list"(c) {
+    const u = needActive(c);
+    const others = await c.db.all(`SELECT DISTINCT other, why FROM (
+        SELECT CASE WHEN a = ?1 THEN b ELSE a END other, 'connection' why FROM connections WHERE status = 'accepted' AND (a = ?1 OR b = ?1)
+        UNION ALL SELECT CASE WHEN a = ?1 THEN b ELSE a END, 'bff' FROM bff_matches WHERE status = 'active' AND (a = ?1 OR b = ?1)
+        UNION ALL SELECT CASE WHEN client_id = ?1 THEN va_id ELSE client_id END, 'client' FROM matches_and_unlocks WHERE status = 'unlocked' AND (client_id = ?1 OR va_id = ?1)
+        UNION ALL SELECT CASE WHEN ja.user_id = ?1 THEN j.posted_by ELSE ja.user_id END, 'job' FROM job_applications ja JOIN jobs j ON j.id = ja.job_id WHERE ja.user_id = ?1 OR j.posted_by = ?1
+        UNION ALL SELECT CASE WHEN substr(channel, 4, 36) = ?1 THEN substr(channel, 41) ELSE substr(channel, 4, 36) END, 'chat' FROM messages WHERE channel LIKE 'dm:%' AND instr(channel, ?1) > 0
+      ) WHERE other IS NOT NULL AND other <> ''`, u.id);
+    const seen = /* @__PURE__ */ new Map();
+    for (const o of others) if (!seen.has(o.other)) seen.set(o.other, o.why);
+    const out = [];
+    for (const [other, why] of seen) {
+      const p = await c.db.first("SELECT id, name, va_rank, account_type, role FROM users WHERE id = ?", other);
+      if (!p) continue;
+      const ch = dmId(u.id, other);
+      const last = await c.db.first("SELECT ts, text, user_id FROM messages WHERE channel = ? ORDER BY ts DESC LIMIT 1", ch);
+      out.push({ channel: ch, user: { id: p.id, name: p.name, rank_name: rankName(c, p.va_rank, p.account_type, p.role) }, why, last: last ? { ts: last.ts, text: last.text.slice(0, 90), mine: last.user_id === u.id } : null });
+    }
+    out.sort((x, y) => (y.last?.ts || 0) - (x.last?.ts || 0));
+    return { conversations: out };
+  },
+  async "POST dm/open"(c) {
+    const u = needActive(c);
+    const other = clean(c.body.user_id, 60);
+    if (!await canDm(c, u.id, other)) fail("Connect first to send a message.", 403);
+    return { channel: dmId(u.id, other) };
+  },
+  // ───────── Circle BFF ─────────
+  async "GET bff/me"(c) {
+    const u = needActive(c);
+    const mine = await c.db.all("SELECT topic, mode, note, active FROM struggles WHERE user_id = ? AND active = 1", u.id);
+    const matches = await c.db.all(`SELECT m.*, u.name, u.va_rank, u.account_type, u.role FROM bff_matches m JOIN users u ON u.id = CASE WHEN m.a = ?1 THEN m.b ELSE m.a END
+      WHERE (m.a = ?1 OR m.b = ?1) AND m.status = 'active' ORDER BY m.ts DESC`, u.id);
+    const counts = await c.db.all("SELECT topic, mode, COUNT(*) n FROM struggles WHERE active = 1 GROUP BY topic, mode");
+    return {
+      topics: Object.entries(TOPICS).map(([id, t]) => ({ id, label: t.label, going: counts.find((x) => x.topic === id && x.mode === "going_through")?.n || 0, been: counts.find((x) => x.topic === id && x.mode === "been_through")?.n || 0 })),
+      mine,
+      matches: matches.map((m) => ({ id: m.id, topic: m.topic, label: TOPICS[m.topic]?.label || m.topic, kind: m.kind, role: m.a === u.id ? "seeker" : "helper", with: { id: m.a === u.id ? m.b : m.a, name: m.name, rank_name: rankName(c, m.va_rank, m.account_type, m.role) }, channel: dmId(m.a, m.b) }))
+    };
+  },
+  async "POST bff/set"(c) {
+    const u = needActive(c);
+    const topic = Object.prototype.hasOwnProperty.call(TOPICS, c.body.topic || "") ? c.body.topic : fail("Pick a topic.");
+    const mode = c.body.mode === "been_through" ? "been_through" : "going_through";
+    if (c.body.on === false) {
+      await c.db.run("UPDATE struggles SET active = 0 WHERE user_id = ? AND topic = ? AND mode = ?", u.id, topic, mode);
+      return { ok: true };
+    }
+    await c.db.run(`INSERT INTO struggles (id, user_id, topic, mode, note, ts, active) VALUES (?,?,?,?,?,?,1)
+      ON CONFLICT(user_id, topic, mode) DO UPDATE SET active = 1, note = excluded.note, ts = excluded.ts`, uid(), u.id, topic, mode, clean(c.body.note, 300), now());
+    const matched = await autoMatch(c, u, topic, mode);
+    return { ok: true, matched };
+  },
+  async "POST bff/end"(c) {
+    const u = needActive(c);
+    await c.db.run("UPDATE bff_matches SET status = 'ended' WHERE id = ? AND (a = ? OR b = ?)", c.body.id, u.id, u.id);
+    return { ok: true };
+  },
+  // ───────── Learning ─────────
+  async "GET learn/courses"(c) {
+    const u = needActive(c);
+    const rows = await c.db.all(`SELECT co.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = co.id) lessons,
+      (SELECT COUNT(*) FROM lesson_progress p WHERE p.course_id = co.id AND p.user_id = ? AND p.passed = 1) passed,
+      (SELECT 1 FROM certificates ce WHERE ce.course_id = co.id AND ce.user_id = ?) certified
+      FROM courses co WHERE co.status = 'published' ORDER BY co.sort, co.created_at`, u.id, u.id);
+    return { courses: rows.map((r) => ({ id: r.id, title: r.title, summary: r.summary, level: r.level, pro: !!r.pro, locked: !!r.pro && !isPro(c, u), lessons: r.lessons, passed: r.passed, certified: !!r.certified })), pro: isPro(c, u) };
+  },
+  async "GET learn/course"(c) {
+    const u = needActive(c);
+    const co = await c.db.first("SELECT * FROM courses WHERE id = ?", clean(c.query.id, 60)) || fail("Course not found", 404);
+    if (co.status !== "published" && !canAuthor(c, u)) fail("Course not found", 404);
+    const lessons = await c.db.all(`SELECT l.id, l.title, l.position, l.simulator, p.score, p.passed FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id = l.id AND p.user_id = ?
+      WHERE l.course_id = ? ORDER BY l.position`, u.id, co.id);
+    return { course: { id: co.id, title: co.title, summary: co.summary, level: co.level, pro: !!co.pro, locked: !!co.pro && !isPro(c, u) }, lessons: lessons.map((l) => ({ ...l, passed: !!l.passed })) };
+  },
+  async "GET learn/lesson"(c) {
+    const u = needActive(c);
+    const l = await c.db.first("SELECT l.*, co.pro, co.status FROM lessons l JOIN courses co ON co.id = l.course_id WHERE l.id = ?", clean(c.query.id, 80)) || fail("Lesson not found", 404);
+    if (l.status !== "published" && !canAuthor(c, u)) fail("Lesson not found", 404);
+    if (l.pro && !isPro(c, u) && !canAuthor(c, u)) fail("This training material is part of Tier 2 \xB7 Circle Pro. Upgrade on the Membership page to unlock it.", 402);
+    return { lesson: {
+      id: l.id,
+      course_id: l.course_id,
+      title: l.title,
+      slides: pj(l.slides, []),
+      simulator: l.simulator,
+      pass_pct: l.pass_pct,
+      quiz: pj(l.quiz, []).map(({ q, choices }) => ({ q, choices }))
+    } };
+  },
+  async "POST learn/submit"(c) {
+    const u = needActive(c);
+    await rate(c, "quiz:" + u.id, 60, 3600);
+    const l = await c.db.first("SELECT l.*, co.title AS course_title, co.pro FROM lessons l JOIN courses co ON co.id = l.course_id WHERE l.id = ?", clean(c.body.lesson_id, 80)) || fail("Lesson not found", 404);
+    if (l.pro && !isPro(c, u) && !canAuthor(c, u)) fail("This training material is part of Tier 2 \xB7 Circle Pro.", 402);
+    const quiz = pj(l.quiz, []);
+    const answers = Array.isArray(c.body.answers) ? c.body.answers : [];
+    const results = quiz.map((q, i) => ({ correct: Number(answers[i]) === q.answer, answer: q.answer, explain: q.explain }));
+    const score = quiz.length ? Math.round(100 * results.filter((r) => r.correct).length / quiz.length) : 100;
+    const passed = score >= l.pass_pct;
+    const prev = await c.db.first("SELECT score, passed FROM lesson_progress WHERE user_id = ? AND lesson_id = ?", u.id, l.id);
+    if (!prev || score > prev.score) await c.db.run("INSERT OR REPLACE INTO lesson_progress (user_id, lesson_id, course_id, score, passed, ts) VALUES (?,?,?,?,?,?)", u.id, l.id, l.course_id, score, passed || prev?.passed ? 1 : 0, now());
+    let certificate = null;
+    const pr = await courseProgress(c, u.id, l.course_id);
+    if (pr.total && pr.passed === pr.total) {
+      const r = await c.db.run("INSERT OR IGNORE INTO certificates (id, user_id, course_id, ts) VALUES (?,?,?,?)", uid(), u.id, l.course_id, now());
+      if (r.meta.changes) {
+        await addBadge(c, u.id, "Certified: " + l.course_title);
+        await c.db.insert("notifications", { ts: now(), user_id: u.id, type: "certificate", text: `\u{1F393} You earned your certificate for "${l.course_title}"`, link: "/learn.html#course=" + l.course_id, read: 0 });
+      }
+      certificate = (await c.db.first("SELECT id FROM certificates WHERE user_id = ? AND course_id = ?", u.id, l.course_id)).id;
+    }
+    return { score, passed, pass_pct: l.pass_pct, results, certificate, progress: pr };
+  },
+  async "POST learn/simulator"(c) {
+    const u = needActive(c);
+    await rate(c, "simx:" + u.id, 60, 3600);
+    const sim = ["inbox", "calendar", "dataentry"].includes(c.body.sim) ? c.body.sim : fail("Unknown simulator");
+    const score = Math.max(0, Math.min(100, Math.round(Number(c.body.score) || 0)));
+    await c.db.insert("simulations", { ts: now(), user_id: u.id, scenario: "sim:" + sim, transcript: clean(c.body.detail, 2e3), score_comm: null, score_tech: score, score_crisis: null, overall: score, feedback: "" });
+    const avg = Math.round((await c.db.first("SELECT AVG(overall) a FROM simulations WHERE user_id = ?", u.id)).a);
+    await c.db.update("users", u.id, { sim_score: avg });
+    const badge = { inbox: "Inbox Triage Pro", calendar: "Time-Zone Wizard", dataentry: "Data Accuracy Pro" }[sim];
+    if (score >= 85) await addBadge(c, u.id, badge);
+    return { score, average: avg, badge: score >= 85 ? badge : null };
+  },
+  async "GET learn/certificate"(c) {
+    need(c);
+    const r = await c.db.first("SELECT ce.*, co.title, u.name FROM certificates ce JOIN courses co ON co.id = ce.course_id JOIN users u ON u.id = ce.user_id WHERE ce.id = ?", clean(c.query.id, 60)) || fail("Certificate not found", 404);
+    return { certificate: { id: r.id, name: r.name, course: r.title, ts: r.ts } };
+  },
+  // ───────── CMS (Senior VA rank or staff) ─────────
+  async "GET cms/courses"(c) {
+    const u = needActive(c);
+    if (!canAuthor(c, u)) fail("Course authoring unlocks at Senior VA rank.", 403);
+    const rows = await c.db.all(`SELECT co.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = co.id) lessons FROM courses co
+      WHERE ? OR co.author_id = ? ORDER BY co.sort, co.created_at`, STAFF.includes(u.role) ? 1 : 0, u.id);
+    return { courses: rows.map((r) => ({ ...r, pro: !!r.pro })) };
+  },
+  async "GET cms/lessons"(c) {
+    const u = needActive(c);
+    if (!canAuthor(c, u)) fail("Not allowed", 403);
+    return { lessons: (await c.db.all("SELECT * FROM lessons WHERE course_id = ? ORDER BY position", clean(c.query.course_id, 60))).map((l) => ({ ...l, slides: pj(l.slides, []), quiz: pj(l.quiz, []) })) };
+  },
+  async "POST cms/course"(c) {
+    const u = needActive(c);
+    if (!canAuthor(c, u)) fail("Not allowed", 403);
+    const b = c.body;
+    const title = clean(b.title, 140);
+    if (title.length < 3) fail("Add a course title.");
+    const row2 = {
+      title,
+      summary: clean(b.summary, 400),
+      level: ["Beginner", "Intermediate", "Advanced"].includes(b.level) ? b.level : "Beginner",
+      pro: !!b.pro,
+      status: b.status === "published" && STAFF.includes(u.role) ? "published" : b.status === "published" ? "review" : "draft",
+      sort: Number(b.sort) || 50
+    };
+    if (b.id) {
+      const co = await c.db.first("SELECT author_id FROM courses WHERE id = ?", b.id) || fail("Not found", 404);
+      if (co.author_id !== u.id && !STAFF.includes(u.role)) fail("Not your course.", 403);
+      await c.db.update("courses", b.id, row2);
+      return { id: b.id, status: row2.status };
+    }
+    return { id: (await c.db.insert("courses", { ...row2, author_id: u.id, created_at: now() })).id, status: row2.status };
+  },
+  async "POST cms/lesson"(c) {
+    const u = needActive(c);
+    if (!canAuthor(c, u)) fail("Not allowed", 403);
+    const b = c.body;
+    const co = await c.db.first("SELECT author_id FROM courses WHERE id = ?", b.course_id) || fail("Course not found", 404);
+    if (co.author_id !== u.id && !STAFF.includes(u.role)) fail("Not your course.", 403);
+    const row2 = {
+      course_id: b.course_id,
+      title: clean(b.title, 140) || "Untitled lesson",
+      position: Number(b.position) || 1,
+      slides: cleanSlides(b.slides),
+      quiz: cleanQuiz(b.quiz),
+      pass_pct: Math.max(0, Math.min(100, Number(b.pass_pct) || 70)),
+      simulator: ["inbox", "calendar", "dataentry"].includes(b.simulator) ? b.simulator : ""
+    };
+    if (b.id) {
+      await c.db.update("lessons", b.id, row2);
+      return { id: b.id };
+    }
+    return { id: (await c.db.insert("lessons", row2)).id };
+  },
+  async "POST cms/lesson/delete"(c) {
+    const u = needActive(c);
+    if (!canAuthor(c, u)) fail("Not allowed", 403);
+    const l = await c.db.first("SELECT l.id, co.author_id FROM lessons l JOIN courses co ON co.id = l.course_id WHERE l.id = ?", c.body.id) || fail("Not found", 404);
+    if (l.author_id !== u.id && !STAFF.includes(u.role)) fail("Not your course.", 403);
+    await c.db.batch([c.db.stmt("DELETE FROM lessons WHERE id = ?", l.id), c.db.stmt("DELETE FROM lesson_progress WHERE lesson_id = ?", l.id)]);
+    return { ok: true };
+  },
+  // ───────── Tier 2 · Circle Pro ─────────
+  async "GET pro/status"(c) {
+    const u = need(c);
+    return { pro: isPro(c, u), pro_until: u.pro_until || 0, price_php: cfgNum(c, "pro_price_php"), free_ai_sims_per_day: cfgNum(c, "free_ai_sims_per_day") };
+  },
+  async "POST pro/subscribe"(c) {
+    needActive(c);
+    return checkout(c, { ref_type: "pro", ref_id: c.user.id, amount: cfgNum(c, "pro_price_php"), description: "Tier 2 \xB7 Circle Pro membership (30 days)", back: "/pro.html?for=pro" });
+  },
+  // ───────── Direct job posts (VAs always apply free) ─────────
+  async "POST jobs/create"(c) {
+    const u = needActive(c, ["client", "recruiter", ...STAFF]);
+    const b = c.body;
+    const title = clean(b.title, 140);
+    if (title.length < 4) fail("Add a job title.");
+    const description = cleanText(b.description, 4e3).replace(/\\n/g, "\n");
+    if (description.length < 40) fail("Describe the role (40+ characters).");
+    const scan = heuristicScan([title, b.rate, description].join(" "));
+    if (scan.rating === "danger") {
+      fail("This post looks like a scam pattern (" + scan.flags.join(", ") + "). Legit jobs never ask VAs to pay, use crypto, or move to Telegram.");
+    }
+    if (!cfgNum(c, "job_post_fee_php")) await rate(c, "freejob:" + u.id, 10, 86400);
+    const id = uid();
+    await c.db.insert("jobs", {
+      id,
+      source_id: "direct",
+      source_url: "",
+      title,
+      company: clean(b.company, 120),
+      location: clean(b.location, 120) || "Remote",
+      rate: clean(b.rate, 80),
+      tags: clean(b.tags, 300),
+      posted_at: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+      ingested_at: now(),
+      safety_rating: "safe",
+      safety_flags: "[]",
+      hash: "direct:" + id,
+      posted_by: u.id,
+      status: "pending_payment",
+      description
+    });
+    return checkout(c, { ref_type: "job_post", ref_id: id, amount: cfgNum(c, "job_post_fee_php"), description: "Job post (30 days): " + title, back: "/jobs.html" });
+  },
+  async "GET jobs/board"(c) {
+    const u = needActive(c);
+    const q = clean(c.query.q, 60);
+    const rows = await c.db.all(`SELECT j.*, (SELECT 1 FROM job_applications a WHERE a.job_id = j.id AND a.user_id = ?) applied,
+      (SELECT COUNT(*) FROM job_applications a WHERE a.job_id = j.id) applicants FROM jobs j
+      WHERE j.status = 'live' AND (? = '' OR instr(lower(j.title || ' ' || ifnull(j.company,'') || ' ' || ifnull(j.tags,'')), lower(?)) > 0)
+      ORDER BY (j.posted_by IS NOT NULL) DESC, j.ingested_at DESC LIMIT 100`, u.id, q, q);
+    return { jobs: rows.map((j) => ({
+      id: j.id,
+      title: j.title,
+      company: j.company,
+      location: j.location,
+      rate: j.rate,
+      tags: j.tags,
+      description: j.description,
+      url: j.source_url,
+      direct: !!j.posted_by,
+      mine: j.posted_by === u.id,
+      applied: !!j.applied,
+      applicants: j.posted_by === u.id ? j.applicants : void 0,
+      safety: j.safety_rating,
+      flags: pj(j.safety_flags, [])
+    })) };
+  },
+  async "POST jobs/apply"(c) {
+    const u = needPriv(c, "apply_jobs");
+    await rate(c, "apply:" + u.id, 30, 86400);
+    const j = await c.db.first("SELECT * FROM jobs WHERE id = ? AND status = 'live' AND posted_by IS NOT NULL", c.body.job_id) || fail("Job not found", 404);
+    if (j.posted_by === u.id) fail("You can't apply to your own job.");
+    const r = await c.db.run("INSERT OR IGNORE INTO job_applications (id, job_id, user_id, ts, note, status) VALUES (?,?,?,?,?,?)", uid(), j.id, u.id, now(), clean(c.body.note, 1500), "applied");
+    if (!r.meta.changes) fail("You already applied.", 409);
+    await notify(c, j.posted_by, "application", `${u.name} applied to "${j.title}"`, "/jobs.html#mine");
+    return { ok: true };
+  },
+  async "GET jobs/applicants"(c) {
+    const u = needActive(c);
+    const j = await c.db.first("SELECT * FROM jobs WHERE id = ?", clean(c.query.job_id, 60)) || fail("Job not found", 404);
+    if (j.posted_by !== u.id && !STAFF.includes(u.role)) fail("Not your job.", 403);
+    const rows = await c.db.all("SELECT a.ts, a.note, a.status, u.* FROM job_applications a JOIN users u ON u.id = a.user_id WHERE a.job_id = ? ORDER BY (u.pro_until > ?) DESC, u.va_rank DESC, u.sim_score DESC", j.id, now());
+    return { applicants: rows.map((r) => ({ ...cardUser(r), rank_name: rankName(c, r.va_rank, r.account_type, r.role), note: r.note, applied_at: r.ts, channel: dmId(u.id, r.id) })) };
+  },
+  async "GET jobs/mine"(c) {
+    const u = needActive(c);
+    return { jobs: await c.db.all("SELECT j.id, j.title, j.status, j.ingested_at, (SELECT COUNT(*) FROM job_applications a WHERE a.job_id = j.id) applicants FROM jobs j WHERE j.posted_by = ? ORDER BY j.ingested_at DESC", u.id) };
+  }
+};
+async function checkSimAllowance(c, u) {
+  if (!proFree(c) && isPro(c, u) || STAFF.includes(u.role)) return;
+  const start = /* @__PURE__ */ new Date();
+  start.setUTCHours(-8, 0, 0, 0);
+  if (start.getTime() > now()) start.setUTCDate(start.getUTCDate() - 1);
+  const n = (await c.db.first("SELECT COUNT(*) n FROM simulations WHERE user_id = ? AND ts >= ? AND scenario NOT LIKE 'sim:%'", u.id, start.getTime())).n;
+  if (n >= cfgNum(c, "free_ai_sims_per_day")) fail(`You've used today's ${cfgNum(c, "free_ai_sims_per_day")} free AI simulations. Circle Academy simulators and lessons are unlimited${proFree(c) ? ", and your role-plays reset at midnight, Manila time." : ", or go Tier 2 \xB7 Circle Pro for unlimited AI role-play."}`, 402);
+}
+
 // src/donations.js
 var METHODS = { gcash: "GCash", gotyme: "GoTyme" };
 var OWNER = ["founder", "admin_it"];
@@ -3089,6 +3089,21 @@ var qrs = async (c) => Object.fromEntries((await c.db.all("SELECT method, update
 async function accounts(c) {
   const qr = await qrs(c);
   return Object.keys(METHODS).filter((k) => c.cfg[k + "_number"] && qr[k]).map((k) => ({ id: k, label: METHODS[k], name: c.cfg[k + "_name"] || "", number: mask(c.cfg[k + "_number"]), qr: `/api/support/qr?method=${k}&v=${qr[k]}` }));
+}
+function autoMode(c) {
+  const key = c.env.PAYMONGO_SECRET_KEY || "";
+  return !key || !c.env.PAYMONGO_WEBHOOK_SECRET ? "off" : key.startsWith("sk_live_") ? "live" : "test";
+}
+var autoFor = (c, u) => {
+  const m = autoMode(c);
+  return m === "live" || m === "test" && OWNER.includes(u.role);
+};
+function gift(c, u) {
+  const amount = pesos(c.body.amount), min = cfgNum(c, "supporter_min_php");
+  if (!(amount >= min)) fail(`The smallest donation is \u20B1${min}.`);
+  if (amount > MAX) fail("For donations above \u20B1100,000 please contact the team.");
+  const message = u.status === "active" ? stripContacts(clean(c.body.message, 140)) : "";
+  return { amount, save: () => c.db.insert("support_intents", { ts: now(), user_id: u.id, amount, anonymous: !!c.body.anonymous, message }) };
 }
 var QR_MAX = 9e5;
 function picture(v, label) {
@@ -3107,7 +3122,7 @@ function picture(v, label) {
 var DONATION_ROUTES = {
   async "GET support/accounts"(c) {
     const u = need(c);
-    return { accounts: await accounts(c), mine: await c.db.all("SELECT id, ts, amount, method, reference, status FROM donation_reports WHERE user_id = ? ORDER BY ts DESC LIMIT 5", u.id) };
+    return { auto: autoFor(c, u), test: autoMode(c) === "test", accounts: await accounts(c), mine: await c.db.all("SELECT id, ts, amount, method, reference, status FROM donation_reports WHERE user_id = ? ORDER BY ts DESC LIMIT 5", u.id) };
   },
   async "GET support/qr"(c) {
     need(c);
@@ -3115,19 +3130,28 @@ var DONATION_ROUTES = {
     if (!r) fail("Not found", 404);
     return new Response(b64ToBytes(r.data), { headers: { "content-type": r.mime, "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
   },
+  async "POST support/checkout"(c) {
+    const u = need(c);
+    await rate(c, "support:" + u.id, 10, 3600);
+    if (!autoFor(c, u)) fail("This way of donating is not open yet.");
+    const g = gift(c, u), intent = await g.save();
+    return checkout(c, { ref_type: "support", ref_id: intent.id, amount: g.amount, description: "Donation to The Virtual Circle", methods: ["gcash", "qrph"], back: "/pro.html?gift=" + intent.id });
+  },
+  async "GET support/gift"(c) {
+    const u = need(c);
+    const r = await c.db.first("SELECT gross FROM transactions_ledger WHERE type = 'payment' AND ref_type = 'support' AND ref_id = ? AND payer_id = ? AND status = 'settled'", clean(c.query.id, 60), u.id);
+    return { received: !!r, amount: r ? r.gross : 0 };
+  },
   async "POST support/report"(c) {
     const u = need(c);
     await rate(c, "support:" + u.id, 10, 3600);
-    const method = clean(c.body.method, 20), amount = pesos(c.body.amount), min = cfgNum(c, "supporter_min_php");
+    const method = clean(c.body.method, 20), g = gift(c, u);
     if (!(await accounts(c)).some((a) => a.id === method)) fail("Please choose GCash or GoTyme.");
-    if (!(amount >= min)) fail(`The smallest donation is \u20B1${min}.`);
-    if (amount > MAX) fail("For donations above \u20B1100,000 please contact the team.");
     const reference = clean(c.body.reference, 60).replace(/[\s-]/g, "").toUpperCase();
     if (!/^[A-Z0-9]{6,40}$/.test(reference)) fail("Please copy the reference number from your receipt. It has only letters and numbers.");
-    const message = u.status === "active" ? stripContacts(clean(c.body.message, 140)) : "";
-    const intent = await c.db.insert("support_intents", { ts: now(), user_id: u.id, amount, anonymous: !!c.body.anonymous, message });
+    const intent = await g.save();
     try {
-      await c.db.insert("donation_reports", { ts: now(), user_id: u.id, intent_id: intent.id, amount, method, reference, status: "pending" });
+      await c.db.insert("donation_reports", { ts: now(), user_id: u.id, intent_id: intent.id, amount: g.amount, method, reference, status: "pending" });
     } catch (e) {
       if (/UNIQUE/i.test(String(e.message))) fail("That reference number was already sent in.", 409);
       throw e;
@@ -3137,6 +3161,7 @@ var DONATION_ROUTES = {
   async "GET admin/donations"(c) {
     const u = need(c, CHECKERS);
     return {
+      auto: autoMode(c),
       can_edit: OWNER.includes(u.role),
       qr: await qrs(c),
       accounts: Object.fromEntries(Object.keys(METHODS).flatMap((k) => [[k + "_name", c.cfg[k + "_name"] || ""], [k + "_number", c.cfg[k + "_number"] || ""]])),
@@ -4790,6 +4815,10 @@ async function webhook(c, provider, request) {
     if (e.data?.attributes?.type !== "checkout_session.payment.paid") return json({ ignored: true });
     const cs = e.data.attributes.data;
     const meta = cs.attributes.metadata || {};
+    if (meta.ref_type === "support" && e.data.attributes.livemode !== true && env.DEV_MODE !== "true") {
+      if (meta.user_id && autoMode(c) === "test") await notify(c, meta.user_id, "support", "Test donation confirmed automatically. PayMongo is connected. It was not added to your totals.", "/admin.html");
+      return json({ ok: true, test: true });
+    }
     const cents = cs.attributes.payments?.[0]?.attributes?.amount ?? cs.attributes.line_items?.[0]?.amount ?? 0;
     event = { provider: "paymongo", event_id: e.data.id, raw_id: cs.id, amount: cents / 100, currency: "PHP", ref_type: meta.ref_type, ref_id: meta.ref_id, user_id: meta.user_id };
   } else if (provider === "xendit") {
@@ -4803,7 +4832,8 @@ async function webhook(c, provider, request) {
   } else return json({ error: "Unknown provider" }, 404);
   if (!event.ref_type || !event.ref_id || !event.user_id) return json({ ignored: true, reason: "no metadata" });
   c.user = { id: "webhook:" + provider };
-  await processPayment(c, event);
+  const done = await processPayment(c, event);
+  if (event.ref_type === "support" && !done.duplicate && !done.needs_review) await notify(c, event.user_id, "support", `Your \u20B1${event.amount.toLocaleString("en-US")} donation arrived. Thank you for keeping the Circle glowing \u2728`, "/pro.html");
   return json({ ok: true });
 }
 async function devRoute(c, path, request) {

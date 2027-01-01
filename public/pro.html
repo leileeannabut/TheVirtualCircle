@@ -12,7 +12,7 @@
   .dhero{padding:2rem 0 0;margin-bottom:2.2rem} .dhero h1{font-size:min(12vw,clamp(3.2rem,8.4vw,6.6rem));line-height:.98;letter-spacing:-.03em;max-width:none;background:none;-webkit-text-fill-color:currentColor;color:var(--ink)} .dhero h1 em{display:block;font-style:normal;color:var(--blue)} .dhero p.lead{font-size:1.4rem;font-weight:600;color:var(--ink)}
   main .card{position:relative;padding:clamp(1.3rem,2.4vw,2.2rem);border:1px solid #fff;border-radius:26px;background:linear-gradient(165deg,#fff 0%,#fff 42%,#eef2ff 100%);box-shadow:inset 0 2px 0 #fff,inset 0 -14px 30px -22px rgba(37,69,211,.28),0 0 0 1px #dfe5fb,0 26px 50px -30px rgba(15,27,77,.5)}
   .tier{display:flex;flex-direction:column} .tier .list{flex:1} .tier h2{font-size:clamp(2.3rem,3.8vw,3.2rem);letter-spacing:-.02em} .tier h3{font-size:1.5rem}
-  #give{display:grid;gap:clamp(1.5rem,3vw,3rem);margin-top:1rem} @media(min-width:1000px){#give{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)} .freelist{display:grid;grid-template-columns:1fr 1fr;column-gap:3rem}}
+  #give{display:grid;gap:clamp(1.5rem,3vw,3rem);margin-top:1rem} @media(min-width:1000px){#give{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)} #give.auto{grid-template-columns:minmax(0,40rem)} .freelist{display:grid;grid-template-columns:1fr 1fr;column-gap:3rem}}
   .tier .list li{font-size:1.15rem;font-weight:700} .tier .list li b{font-weight:800;color:var(--blue)}
   main label{font-weight:700;color:var(--ink);font-size:1.05rem} main input:not([type=checkbox]),main select{font-size:1.2rem;font-weight:700;color:var(--ink);background:#fff;border:2px solid #b9c4f0;min-height:54px;box-shadow:inset 0 2px 5px -2px rgba(15,27,77,.16)}
   .btn.big{font-size:1.45rem;min-height:66px;font-weight:800;border-radius:18px;background:linear-gradient(180deg,#ffe28a 0%,#ffcb3d 48%,#f5b50f 52%,#f9c22c 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 14px 26px -14px rgba(160,110,0,.8)} .btn.big:hover{filter:brightness(1.04)}
@@ -28,15 +28,16 @@
 
     <div class="card tier glow"><h2>Donate</h2><p class="muted">Any amount from ₱<span id="min">20</span>. Donors become <b>Glow Keepers</b> for <span id="days">30 days</span>: a glowing ring, a badge, and a spot on the Glow Wall.</p>
       <p class="notice hidden" id="closed">Donations open soon. Thank you for wanting to help!</p>
-      <div id="give" class="hidden"><div><h3>1. Scan and send</h3><p class="muted">On your phone? Save the QR code, then upload it in your GCash, GoTyme or banking app.</p><div class="accts" id="accts"></div>
-      </div><div><h3>2. Tell us you sent it</h3>
+      <p class="notice hidden" id="arrive" role="status"></p>
+      <div id="give" class="hidden"><div id="scan"><h3>1. Scan and send</h3><p class="muted">On your phone? Save the QR code, then upload it in your GCash, GoTyme or banking app.</p><div class="accts" id="accts"></div>
+      </div><div><h3 id="step2">2. Tell us you sent it</h3>
       <form id="support"><div class="amounts" id="amounts"></div>
         <label for="amt">Amount in pesos</label><input id="amt" name="amount" type="number" min="20" step="0.01" required>
-        <label for="how">Sent with</label><select id="how" name="method" required></select>
-        <label for="ref">Reference number from your receipt</label><input id="ref" name="reference" maxlength="60" autocomplete="off" required>
+        <div id="byhand"><label for="how">Sent with</label><select id="how" name="method" required></select>
+        <label for="ref">Reference number from your receipt</label><input id="ref" name="reference" maxlength="60" autocomplete="off" required></div>
         <label for="note">Short note for the Glow Wall (optional)</label><input id="note" name="message" maxlength="140">
         <label class="inline"><input type="checkbox" name="anonymous"> Hide my name on the wall</label>
-        <button class="btn block big">I Sent It</button><div class="msg" id="sm" role="status"></div></form></div></div>
+        <button class="btn block big" id="go">I Sent It</button><p class="muted small hidden" id="how2" style="margin:.8rem 0 0">Next you choose GCash, or a QR code you can scan with GoTyme or any bank app. Your donation is confirmed automatically.</p><div class="msg" id="sm" role="status"></div></form></div></div>
       <ul class="list" id="mine"></ul>
       <p class="muted" id="sup-state"></p></div>
 
@@ -66,17 +67,31 @@ function draw() {
   $('#sup-state').textContent = s.supporter ? `✨ You're a Glow Keeper until ${when(s.supporter_until)}. Thank you!` : '';
 }
 draw();
+let auto = false;
+// Back from PayMongo: wait for its confirmation, which usually arrives within seconds.
+async function arriving(id) {
+  const box = $('#arrive'); box.classList.remove('hidden'); box.textContent = 'Checking your donation…';
+  for (let i = 0; i < 20; i++) {
+    const g = await api('support/gift?id=' + encodeURIComponent(id)).catch(() => ({}));
+    if (g.received) { box.textContent = `Your ${peso(g.amount)} donation is confirmed. Thank you for keeping the Circle glowing ✨`; s = await api('membership/status'); draw(); wall(); return; }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  box.textContent = 'PayMongo has not confirmed this yet. We will send you a notification when it does. You do not need to pay again.';
+}
 async function giving() {
-  const { accounts, mine } = await api('support/accounts');
-  $('#give').classList.toggle('hidden', !accounts.length); $('#closed').classList.toggle('hidden', !!accounts.length);
+  const { accounts, mine, auto: on, test } = await api('support/accounts'); auto = on;
+  $('#give').classList.toggle('auto', auto); $('#scan').classList.toggle('hidden', auto); $('#byhand').classList.toggle('hidden', auto); $('#byhand').querySelectorAll('input,select').forEach((x) => { x.disabled = auto; });
+  $('#how2').classList.toggle('hidden', !auto); $('#go').textContent = auto ? 'Donate' : 'I Sent It'; $('#step2').textContent = !auto ? '2. Tell us you sent it' : test ? 'Test mode: only you can see this' : 'How much would you like to give?';
+  const open = auto || accounts.length > 0; $('#give').classList.toggle('hidden', !open); $('#closed').classList.toggle('hidden', open);
   $('#accts').innerHTML = accounts.map((a) => `<div class="acct"><strong>${esc(a.label)}</strong><img src="${esc(a.qr)}" alt="${esc(a.label)} QR code for ${esc(a.name)}"><b>${esc(a.name)}</b><span>${esc(a.number)}</span><a class="btn quiet sm" href="${esc(a.qr)}" download="circle-${esc(a.id)}-qr">Save QR Code</a></div>`).join('');
   const picked = $('#how').value; $('#how').innerHTML = accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join(''); if (picked) $('#how').value = picked;
   const STATE = { pending: ['Being checked', 'warn'], confirmed: ['Received', 'ok'], rejected: ['Not found', 'bad'] };
   $('#mine').innerHTML = mine.map((d) => `<li><span>${peso(d.amount)}, ${when(d.ts)}</span>${chip(...STATE[d.status])}</li>`).join('');
 }
 giving().catch((e) => toast(e.message, 'err'));
+{ const q = new URLSearchParams(location.search); if (q.get('gift') && q.get('paid')) { history.replaceState(null, '', '/pro.html'); arriving(q.get('gift')); } }
 $('#support').onsubmit = (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); d.anonymous = e.target.elements.anonymous.checked;
-  busy(e.submitter, async () => { try { await api('support/report', { body: d }); e.target.reset(); await giving(); say($('#sm'), 'Thank you! Your name goes on the Glow Wall once we see it arrive.', 'ok'); } catch (err) { say($('#sm'), err.message); } }); };
+  busy(e.submitter, async () => { try { if (auto) { location.href = (await api('support/checkout', { body: d })).checkout_url; return; } await api('support/report', { body: d }); e.target.reset(); await giving(); say($('#sm'), 'Thank you! Your name goes on the Glow Wall once we see it arrive.', 'ok'); } catch (err) { say($('#sm'), err.message); } }); };
 async function wall() {
   const w = await api('support/wall');
   $('#raised').textContent = '₱' + Number(w.month.total).toLocaleString(); $('#goal').textContent = Number(w.goal).toLocaleString(); $('#people').textContent = w.month.people;

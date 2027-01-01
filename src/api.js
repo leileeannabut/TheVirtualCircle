@@ -1,7 +1,8 @@
 // The Virtual Circle API: JSON routes (/api/*), payment webhooks, and background jobs.
 // Runs inside public/_worker.js (bundled from src/worker.js by dev/build-worker.mjs); the static site is public/.
 import { pj, json, HttpError, makeDb, loadConfig, cookieToken, sessionCookie, clearCookie, randHex, sha256, hmac, safeEqual, now } from './lib.js';
-import { DONATION_ROUTES } from './donations.js';
+import { notify } from './social.js';
+import { DONATION_ROUTES, autoMode } from './donations.js';
 import { SCHEMA_VERSION, MIGRATIONS } from './schema.js';
 import { ROUTES } from './routes.js';
 import { SOCIAL_ROUTES } from './social.js';
@@ -119,6 +120,10 @@ async function webhook(c, provider, request) {
     const e = pj(raw, null); if (!e || typeof e !== 'object') return json({ error: 'Not valid JSON' }, 400);
     if (e.data?.attributes?.type !== 'checkout_session.payment.paid') return json({ ignored: true });
     const cs = e.data.attributes.data; const meta = cs.attributes.metadata || {};
+    if (meta.ref_type === 'support' && e.data.attributes.livemode !== true && env.DEV_MODE !== 'true') { // the owner's own trial: prove it works, but never count pretend money
+      if (meta.user_id && autoMode(c) === 'test') await notify(c, meta.user_id, 'support', 'Test donation confirmed automatically. PayMongo is connected. It was not added to your totals.', '/admin.html');
+      return json({ ok: true, test: true });
+    }
     const cents = cs.attributes.payments?.[0]?.attributes?.amount ?? cs.attributes.line_items?.[0]?.amount ?? 0;
     event = { provider: 'paymongo', event_id: e.data.id, raw_id: cs.id, amount: cents / 100, currency: 'PHP', ref_type: meta.ref_type, ref_id: meta.ref_id, user_id: meta.user_id };
   } else if (provider === 'xendit') {
@@ -132,7 +137,8 @@ async function webhook(c, provider, request) {
   } else return json({ error: 'Unknown provider' }, 404);
   if (!event.ref_type || !event.ref_id || !event.user_id) return json({ ignored: true, reason: 'no metadata' });
   c.user = { id: 'webhook:' + provider };
-  await processPayment(c, event);
+  const done = await processPayment(c, event);
+  if (event.ref_type === 'support' && !done.duplicate && !done.needs_review) await notify(c, event.user_id, 'support', `Your ₱${event.amount.toLocaleString('en-US')} donation arrived. Thank you for keeping the Circle glowing ✨`, '/pro.html');
   return json({ ok: true });
 }
 

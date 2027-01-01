@@ -1,48 +1,55 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0f1b4d"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
 <title>Donate — The Virtual Circle</title>
 <style>
-  .dhero{padding:2rem 0 0;margin-bottom:2rem} .dhero h1{font-size:clamp(3rem,8vw,6rem);font-weight:800;line-height:1;color:var(--navy);max-width:none} .dhero p.lead{font-size:1.35rem} .tier h2{font-size:clamp(2rem,3.4vw,2.8rem);font-weight:800;color:var(--navy)} .tier .list li{font-size:1.1rem} .btn.big{font-size:1.3rem;min-height:60px;font-weight:800}
-  .tier{display:flex;flex-direction:column}.tier .list{flex:1}
-  .amounts{display:flex;gap:.4rem;flex-wrap:wrap;margin:.8rem 0}.amounts button{min-width:72px}
-  .acct{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:1rem 1.2rem;border:2px solid var(--line-2);border-radius:14px;margin-top:.7rem} .acct strong,.acct b,.acct span{display:block} .acct b{font:800 clamp(1.5rem,2.6vw,2rem)/1.2 var(--display);color:var(--navy);overflow-wrap:anywhere;user-select:all}
-  .glow-meter{height:14px;border-radius:99px;background:var(--bg-2);border:1px solid var(--line);overflow:hidden}
-  .glow-meter i{display:block;height:100%;background:linear-gradient(90deg,#c98a2b,#ffd78a,#fff1c9);box-shadow:0 0 18px rgba(242,182,74,.7)}
-  .glow-wall{display:flex;flex-wrap:wrap;gap:.5rem}.glow-wall>span{padding:.35rem .8rem;border-radius:99px;background:rgba(242,182,74,.08);border:1px solid rgba(242,182,74,.3);font-size:.88rem}
+  /* Donate: near-white page, heavy navy type, glossy cards. The QR itself is always plain black on white, so it scans. */
+  body{background:linear-gradient(180deg,#fff,#f5f7ff) fixed}
+  main{color:var(--ink);font-weight:600;font-size:1.1rem} main .muted,main .faint{color:#33406f;font-weight:600} main .small{font-size:1rem}
+  main h1,main h2,main h3{font-weight:800;color:var(--ink)}
+  .dhero{padding:2rem 0 0;margin-bottom:2.2rem} .dhero h1{font-size:min(12vw,clamp(3.2rem,8.4vw,6.6rem));line-height:.98;letter-spacing:-.03em;max-width:none;background:none;-webkit-text-fill-color:currentColor;color:var(--ink)} .dhero h1 em{display:block;font-style:normal;color:var(--blue)} .dhero p.lead{font-size:1.4rem;font-weight:600;color:var(--ink)}
+  main .card{position:relative;padding:clamp(1.3rem,2.4vw,2.2rem);border:1px solid #fff;border-radius:26px;background:linear-gradient(165deg,#fff 0%,#fff 42%,#eef2ff 100%);box-shadow:inset 0 2px 0 #fff,inset 0 -14px 30px -22px rgba(37,69,211,.28),0 0 0 1px #dfe5fb,0 26px 50px -30px rgba(15,27,77,.5)}
+  .tier{display:flex;flex-direction:column} .tier .list{flex:1} .tier h2{font-size:clamp(2.3rem,3.8vw,3.2rem);letter-spacing:-.02em} .tier h3{font-size:1.5rem}
+  #give{display:grid;gap:clamp(1.5rem,3vw,3rem);margin-top:1rem} @media(min-width:1000px){#give{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)} .freelist{display:grid;grid-template-columns:1fr 1fr;column-gap:3rem}}
+  .tier .list li{font-size:1.15rem;font-weight:700} .tier .list li b{font-weight:800;color:var(--blue)}
+  main label{font-weight:700;color:var(--ink);font-size:1.05rem} main input:not([type=checkbox]),main select{font-size:1.2rem;font-weight:700;color:var(--ink);background:#fff;border:2px solid #b9c4f0;min-height:54px;box-shadow:inset 0 2px 5px -2px rgba(15,27,77,.16)}
+  .btn.big{font-size:1.45rem;min-height:66px;font-weight:800;border-radius:18px;background:linear-gradient(180deg,#ffe28a 0%,#ffcb3d 48%,#f5b50f 52%,#f9c22c 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 14px 26px -14px rgba(160,110,0,.8)} .btn.big:hover{filter:brightness(1.04)}
+  .amounts{display:flex;gap:.5rem;flex-wrap:wrap;margin:.8rem 0} .amounts button{min-width:80px;min-height:48px;font-size:1.15rem;font-weight:800;color:var(--ink);box-shadow:inset 0 1px 0 #fff,0 0 0 1px #cfd8f8}
+  .accts{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));margin-top:.8rem} .acct{display:flex;flex-direction:column;align-items:center;text-align:center;gap:.35rem;padding:1.2rem;border-radius:20px;background:#fff;box-shadow:0 0 0 2px #cfd8f8}
+  .acct img{width:100%;max-width:280px;max-height:380px;object-fit:contain;background:#fff} .acct strong{font:800 1.7rem/1.1 var(--display);color:var(--ink)} .acct b{font-weight:800;font-size:1.15rem} .acct span{font-weight:700;color:#33406f;letter-spacing:.04em} .acct .btn{margin-top:.5rem}
+  .glow-meter{height:18px;border-radius:99px;background:#e6ebff;box-shadow:inset 0 2px 4px rgba(15,27,77,.15);overflow:hidden} .glow-meter i{display:block;height:100%;border-radius:99px;background:linear-gradient(180deg,#ffe28a,#f5b50f)}
+  #raised{font-size:1.7rem;font-weight:800;color:var(--ink)} .glow-wall{display:flex;flex-wrap:wrap;gap:.5rem} .glow-wall>span{padding:.45rem .95rem;border-radius:99px;background:#fff;box-shadow:0 0 0 1px #f0d48a;font-weight:700}
 </style></head><body>
 <main class="wrap page">
-  <section class="hero dhero"><h1>No Fees. Just Donations.</h1>
+  <section class="hero dhero"><h1>No Fees. <em>Just&nbsp;Donations.</em></h1>
     <p class="lead">No joining fee, no monthly fee, no hidden fees. Mentors keep all of what they charge. If the Circle helps you, give what you can to keep it running for the next VA.</p></section>
-
-  <div class="grid g2" style="align-items:stretch">
-    <div class="card tier"><h2>Free For Everyone</h2>
-      <ul class="list"><li>Feed, hubs, chat and connections<b>Free</b></li><li>Circle BFF, Laughs and Rage Room<b>Free</b></li><li>All courses and certificates<b>Free</b></li>
-        <li>AI practice with Circle Bestie<b id="free-ai">Free daily</b></li><li>Apply to jobs, post jobs, message VAs<b>Free</b></li><li>Post boosts<b>Free</b></li><li>Offer mentoring or sell your own training<b id="pct">You keep it all</b></li></ul>
-      <p class="muted" style="margin-top:1rem">Mentors and wellness practitioners set the price of their own sessions. That money goes to them, less any withholding tax.</p></div>
 
     <div class="card tier glow"><h2>Donate</h2><p class="muted">Any amount from ₱<span id="min">20</span>. Donors become <b>Glow Keepers</b> for <span id="days">30 days</span>: a glowing ring, a badge, and a spot on the Glow Wall.</p>
       <p class="notice hidden" id="closed">Donations open soon. Thank you for wanting to help!</p>
-      <div id="give" class="hidden"><h3>1. Send it in your app</h3><div id="accts"></div>
-      <h3 style="margin-top:1.6rem">2. Tell us you sent it</h3>
+      <div id="give" class="hidden"><div><h3>1. Scan and send</h3><p class="muted">On your phone? Save the QR code, then upload it in your GCash, GoTyme or banking app.</p><div class="accts" id="accts"></div>
+      </div><div><h3>2. Tell us you sent it</h3>
       <form id="support"><div class="amounts" id="amounts"></div>
         <label for="amt">Amount in pesos</label><input id="amt" name="amount" type="number" min="20" step="0.01" required>
         <label for="how">Sent with</label><select id="how" name="method" required></select>
         <label for="ref">Reference number from your receipt</label><input id="ref" name="reference" maxlength="60" autocomplete="off" required>
         <label for="note">Short note for the Glow Wall (optional)</label><input id="note" name="message" maxlength="140">
         <label class="inline"><input type="checkbox" name="anonymous"> Hide my name on the wall</label>
-        <button class="btn block big">I Sent It</button><div class="msg" id="sm" role="status"></div></form></div>
+        <button class="btn block big">I Sent It</button><div class="msg" id="sm" role="status"></div></form></div></div>
       <ul class="list" id="mine"></ul>
       <p class="muted" id="sup-state"></p></div>
-  </div>
 
   <section style="margin-top:3.5rem"><div class="card"><div class="row between"><div><h2 style="margin:0">The Glow Wall This Month</h2></div>
     <div class="faint small" id="uses"></div></div>
     <div class="row between" style="margin:1.2rem 0 .4rem"><span><b class="amber" id="raised">₱0</b> <span class="muted small">of ₱<span id="goal">5,000</span> goal</span></span><span class="muted small"><span id="people">0</span> Glow Keepers</span></div>
     <div class="glow-meter"><i id="meter" style="width:0"></i></div>
     <div class="glow-wall" id="wall" style="margin-top:1.4rem"></div></div></section>
+
+  <section><div class="card tier"><h2>Free For Everyone</h2>
+      <ul class="list freelist"><li>Feed, hubs, chat and connections<b>Free</b></li><li>Circle BFF, Laughs and Rage Room<b>Free</b></li><li>All courses and certificates<b>Free</b></li>
+        <li>AI practice with Circle Bestie<b id="free-ai">Free daily</b></li><li>Apply to jobs, post jobs, message VAs<b>Free</b></li><li>Post boosts<b>Free</b></li><li>Offer mentoring or sell your own training<b id="pct">You keep it all</b></li></ul>
+      <p class="muted" style="margin-top:1rem">Mentors and wellness practitioners set the price of their own sessions. That money goes to them, less any withholding tax.</p></div></section>
 
   <p class="faint small center" style="margin-top:2rem">One-time donations by GCash or GoTyme. Nothing renews by itself. Donations pay for running The Virtual Circle and are not tax-deductible.</p>
 </main>
@@ -62,13 +69,12 @@ draw();
 async function giving() {
   const { accounts, mine } = await api('support/accounts');
   $('#give').classList.toggle('hidden', !accounts.length); $('#closed').classList.toggle('hidden', !!accounts.length);
-  $('#accts').innerHTML = accounts.map((a) => `<div class="acct"><div><strong>${esc(a.label)}</strong><b>${esc(a.number)}</b><span>${esc(a.name)}</span></div><button type="button" class="btn quiet sm" data-copy="${esc(a.number)}" aria-label="Copy the ${esc(a.label)} number">Copy</button></div>`).join('');
+  $('#accts').innerHTML = accounts.map((a) => `<div class="acct"><strong>${esc(a.label)}</strong><img src="${esc(a.qr)}" alt="${esc(a.label)} QR code for ${esc(a.name)}"><b>${esc(a.name)}</b><span>${esc(a.number)}</span><a class="btn quiet sm" href="${esc(a.qr)}" download="circle-${esc(a.id)}-qr">Save QR Code</a></div>`).join('');
   const picked = $('#how').value; $('#how').innerHTML = accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join(''); if (picked) $('#how').value = picked;
   const STATE = { pending: ['Being checked', 'warn'], confirmed: ['Received', 'ok'], rejected: ['Not found', 'bad'] };
   $('#mine').innerHTML = mine.map((d) => `<li><span>${peso(d.amount)}, ${when(d.ts)}</span>${chip(...STATE[d.status])}</li>`).join('');
 }
 giving().catch((e) => toast(e.message, 'err'));
-$('#accts').onclick = async (e) => { const n = e.target.dataset.copy; if (!n) return; try { await navigator.clipboard.writeText(n); toast('Number copied', 'ok'); } catch { toast('Press and hold the number to copy it'); } };
 $('#support').onsubmit = (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); d.anonymous = e.target.elements.anonymous.checked;
   busy(e.submitter, async () => { try { await api('support/report', { body: d }); e.target.reset(); await giving(); say($('#sm'), 'Thank you! Your name goes on the Glow Wall once we see it arrive.', 'ok'); } catch (err) { say($('#sm'), err.message); } }); };
 async function wall() {

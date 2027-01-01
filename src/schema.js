@@ -1,6 +1,6 @@
 // Database schema, applied automatically on first request (Pages has no migration step).
 // Bump SCHEMA_VERSION and append to MIGRATIONS for future changes.
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 export const MIGRATIONS = {
   1: [
       "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
@@ -179,5 +179,8 @@ export const MIGRATIONS = {
     "CREATE UNIQUE INDEX donation_ref_once ON donation_reports(method, reference) WHERE status <> 'rejected'",
     "CREATE INDEX donation_status ON donation_reports(status, ts)",
     "INSERT INTO config (key, value, note) VALUES ('gcash_name', '', 'System: donation account'), ('gcash_number', '', 'System: donation account'), ('gotyme_name', '', 'System: donation account'), ('gotyme_number', '', 'System: donation account')",
+  ],
+  12: [ // the QR picture for each donation account; kept out of config, which is loaded on every request
+    "CREATE TABLE donation_qr (method TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)",
   ],
 };

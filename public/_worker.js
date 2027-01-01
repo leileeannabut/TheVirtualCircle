@@ -3084,17 +3084,42 @@ var OWNER = ["founder", "admin_it"];
 var CHECKERS = [.../* @__PURE__ */ new Set([...OWNER, "gm", ...FINANCE])];
 var MAX = 1e5;
 var pesos = (v) => round2(Number(v));
-var accounts = (c) => Object.keys(METHODS).filter((k) => c.cfg[k + "_number"]).map((k) => ({ id: k, label: METHODS[k], name: c.cfg[k + "_name"] || "", number: c.cfg[k + "_number"] }));
+var mask = (n) => "\u2022\u2022\u2022\u2022 " + String(n).slice(-4);
+var qrs = async (c) => Object.fromEntries((await c.db.all("SELECT method, updated_at FROM donation_qr")).map((r) => [r.method, r.updated_at]));
+async function accounts(c) {
+  const qr = await qrs(c);
+  return Object.keys(METHODS).filter((k) => c.cfg[k + "_number"] && qr[k]).map((k) => ({ id: k, label: METHODS[k], name: c.cfg[k + "_name"] || "", number: mask(c.cfg[k + "_number"]), qr: `/api/support/qr?method=${k}&v=${qr[k]}` }));
+}
+var QR_MAX = 9e5;
+function picture(v, label) {
+  const m = /^data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(v));
+  if (!m || m[1].length > QR_MAX) fail(`Please choose a PNG or JPG picture of your ${label} QR code.`);
+  let b;
+  try {
+    b = b64ToBytes(m[1]);
+  } catch {
+    fail(`That ${label} picture could not be read.`);
+  }
+  const mime = b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71 ? "image/png" : b[0] === 255 && b[1] === 216 && b[2] === 255 ? "image/jpeg" : "";
+  if (!mime) fail(`Please choose a PNG or JPG picture of your ${label} QR code.`);
+  return { mime, data: m[1] };
+}
 var DONATION_ROUTES = {
   async "GET support/accounts"(c) {
     const u = need(c);
-    return { accounts: accounts(c), mine: await c.db.all("SELECT id, ts, amount, method, reference, status FROM donation_reports WHERE user_id = ? ORDER BY ts DESC LIMIT 5", u.id) };
+    return { accounts: await accounts(c), mine: await c.db.all("SELECT id, ts, amount, method, reference, status FROM donation_reports WHERE user_id = ? ORDER BY ts DESC LIMIT 5", u.id) };
+  },
+  async "GET support/qr"(c) {
+    need(c);
+    const r = await c.db.first("SELECT mime, data FROM donation_qr WHERE method = ?", clean(c.query.method, 20));
+    if (!r) fail("Not found", 404);
+    return new Response(b64ToBytes(r.data), { headers: { "content-type": r.mime, "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
   },
   async "POST support/report"(c) {
     const u = need(c);
     await rate(c, "support:" + u.id, 10, 3600);
     const method = clean(c.body.method, 20), amount = pesos(c.body.amount), min = cfgNum(c, "supporter_min_php");
-    if (!accounts(c).some((a) => a.id === method)) fail("Please choose GCash or GoTyme.");
+    if (!(await accounts(c)).some((a) => a.id === method)) fail("Please choose GCash or GoTyme.");
     if (!(amount >= min)) fail(`The smallest donation is \u20B1${min}.`);
     if (amount > MAX) fail("For donations above \u20B1100,000 please contact the team.");
     const reference = clean(c.body.reference, 60).replace(/[\s-]/g, "").toUpperCase();
@@ -3113,21 +3138,30 @@ var DONATION_ROUTES = {
     const u = need(c, CHECKERS);
     return {
       can_edit: OWNER.includes(u.role),
+      qr: await qrs(c),
       accounts: Object.fromEntries(Object.keys(METHODS).flatMap((k) => [[k + "_name", c.cfg[k + "_name"] || ""], [k + "_number", c.cfg[k + "_number"] || ""]])),
       pending: await c.db.all("SELECT d.id, d.ts, d.amount, d.method, d.reference, IFNULL(u.name, 'Deleted member') name FROM donation_reports d LEFT JOIN users u ON u.id = d.user_id WHERE d.status = 'pending' ORDER BY d.ts LIMIT 100")
     };
   },
   async "POST admin/donations/accounts"(c) {
     need(c, OWNER);
+    const save = [], log = [];
     for (const [k, label] of Object.entries(METHODS)) {
       const name = clean(c.body[k + "_name"], 80), number = clean(c.body[k + "_number"], 40).replace(/[\s-]/g, "");
       if (number && !/^\+?\d{8,20}$/.test(number)) fail(`The ${label} number should have only digits.`);
       if (k === "gcash" && number && !/^(09\d{9}|\+?639\d{9})$/.test(number)) fail("The GCash number should look like 09171234567.");
       if (number && !name) fail(`Please add the account name for ${label}, so donors can check it is you.`);
-      for (const [key, value] of [[k + "_name", name], [k + "_number", number]]) await c.db.run("UPDATE config SET value = ? WHERE key = ?", value, key);
-      await audit(c, "donation_account", k, number ? "ending " + number.slice(-4) : "removed");
+      const qr = c.body[k + "_qr"] ? picture(c.body[k + "_qr"], label) : null;
+      if (qr && !number) fail(`Please add the ${label} number that goes with this QR code.`);
+      const changed = !!c.cfg[k + "_number"] && number !== c.cfg[k + "_number"];
+      if (changed || !number) save.push(c.db.stmt("DELETE FROM donation_qr WHERE method = ?", k));
+      if (qr) save.push(c.db.stmt("INSERT INTO donation_qr (method, mime, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(method) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at", k, qr.mime, qr.data, now()));
+      for (const [key, value] of [[k + "_name", name], [k + "_number", number]]) save.push(c.db.stmt("UPDATE config SET value = ? WHERE key = ?", value, key));
+      log.push([k, (number ? "ending " + number.slice(-4) : "none") + (qr ? ", new QR" : "")]);
     }
-    return { ok: true };
+    await c.db.batch(save);
+    for (const [k, what] of log) await audit(c, "donation_account", k, what);
+    return { ok: true, live: (await c.db.all("SELECT method FROM donation_qr")).map((r) => r.method) };
   },
   async "POST admin/donations/review"(c) {
     need(c, CHECKERS);
@@ -3153,7 +3187,7 @@ var DONATION_ROUTES = {
 };
 
 // src/schema.js
-var SCHEMA_VERSION = 11;
+var SCHEMA_VERSION = 12;
 var MIGRATIONS = {
   1: [
     "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
@@ -3388,6 +3422,10 @@ var MIGRATIONS = {
     "CREATE UNIQUE INDEX donation_ref_once ON donation_reports(method, reference) WHERE status <> 'rejected'",
     "CREATE INDEX donation_status ON donation_reports(status, ts)",
     "INSERT INTO config (key, value, note) VALUES ('gcash_name', '', 'System: donation account'), ('gcash_number', '', 'System: donation account'), ('gotyme_name', '', 'System: donation account'), ('gotyme_number', '', 'System: donation account')"
+  ],
+  12: [
+    // the QR picture for each donation account; kept out of config, which is loaded on every request
+    "CREATE TABLE donation_qr (method TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)"
   ]
 };
 

@@ -131,7 +131,6 @@ export async function shell(opts = {}) {
     $$('[data-menu]').forEach((b) => (b.onclick = () => { side.classList.add('open'); side.querySelector('a').focus({ preventScroll: true }); }));
     $('[data-close]').onclick = shut; document.addEventListener('keydown', (e) => e.key === 'Escape' && shut());
   }
-  if (u && u.status === 'active' && !u.verified && !/^\/(join|setup)(\.html)?$/.test(location.pathname)) $('main').insertAdjacentHTML('beforebegin', `<div class="wrap"><p class="notice" role="status" style="margin:1rem 0 0">Want more? <a href="/join.html?verify=1"><strong>Get verified</strong></a> to unlock Talent, mentors and payouts. It takes about two minutes.</p></div>`);
   if (u && /(?:^|;\s*)vc_portal_wait=1/.test(document.cookie) && !/^\/connect(\.html)?$/.test(location.pathname)) $('main').insertAdjacentHTML('beforebegin', '<div class="wrap"><p class="notice" role="status" style="margin:1rem 0 0">Your VA Bootcamp login isn\'t connected yet. <a href="/connect.html"><strong>Connect it</strong></a> to sign in with it next time.</p></div>');
   if (data.down && !/^\/setup(\.html)?$/.test(location.pathname)) $('main').insertAdjacentHTML('beforebegin', `<div class="wrap"><p class="notice warn" role="alert" style="margin:1rem 0 0">⚠️ ${esc(data.error)} <a href="/setup.html">Open the setup checklist →</a></p></div>`);
   if (u) {
@@ -154,8 +153,7 @@ export async function shell(opts = {}) {
   if (u && u.status !== 'active' && opts.needActive && !STAFF.includes(u.role)) {
     const main = $('main');
     main.innerHTML = `<div class="card glow" style="max-width:640px;margin:3rem auto;text-align:center"><div class="icon" style="margin:0 auto 1rem">🛡️</div>
-      <h2>Finish verifying to enter</h2><p class="muted">Every member proves who they are before joining the circle: Government ID for aspiring VAs, plus proof of work for tenured VAs. It keeps the circle real and scam-free.</p>
-      <a class="btn" href="/join.html">Continue verification</a></div>`;
+      <h2>Your account is on hold</h2><p class="muted">The Circle team is looking at your account. We will open it again as soon as we can.</p></div>`;
     return new Promise(() => {});
   }
   return data;
@@ -176,7 +174,7 @@ async function openBell() {
 
 export const rankChip = (name, rank) => /^Circle Host/.test(name || '')
   ? `<span class="chip host" title="Circle Hosts are AI helpers run by The Virtual Circle team. They are not members.">🤖 ${esc(name)}</span>`
-  : `<span class="chip ${rank >= 3 ? 'amber' : rank >= 2 ? 'ok' : rank >= 1 ? 'info' : 'warn'}" title="Verification rank">${esc(name || 'Member')}</span>`;
+  : `<span class="chip ${rank >= 3 ? 'amber' : rank >= 2 ? 'ok' : rank >= 1 ? 'info' : 'warn'}" title="Member rank">${esc(name || 'Member')}</span>`;
 // The AI label always comes from the server's account type (author.host / message.host), never from a display name
 export const hostChip = () => '<span class="chip host" title="Circle Hosts are AI helpers run by The Virtual Circle team. They are not members.">🤖 Circle Host · AI</span>';
 // Decodes a URL fragment without ever throwing on a malformed link

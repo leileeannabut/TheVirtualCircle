@@ -39,7 +39,7 @@ import { api, $, esc, shell, toast, ratingChip, chip, tabs, say, ago, busy } fro
 const { user } = await shell();
 const active = user && user.status === 'active';
 if (!active) $('#share').classList.add('hidden');
-const locked = '<div class="empty" style="grid-column:1/-1">The intel board is for verified members. <a href="/join.html">Join the circle →</a></div>';
+const locked = '<div class="empty" style="grid-column:1/-1">The intel board is for members. <a href="/join.html">Join the circle →</a></div>';
 
 const showScan = (s) => { $('#result').innerHTML = `<div class="row between"><div class="eyebrow">Safety rating</div>${ratingChip(s.rating)}</div>
   <div class="score">${s.score}<span class="muted small"> / 100 risk</span></div><div class="meter" style="margin:1rem 0"><i style="width:${s.score}%"></i></div>

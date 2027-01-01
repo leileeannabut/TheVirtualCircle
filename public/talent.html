@@ -5,8 +5,8 @@
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
 <title>Circle Talent — The Virtual Circle</title></head><body>
 <main class="wrap page">
-  <div class="page-head"><div><div class="eyebrow">Circle Talent</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Verified VAs, nationwide</h1>
-    <p class="muted">Every profile here passed OTP, Government ID, selfie and device checks. Scores come from Circle Bestie simulations.</p></div>
+  <div class="page-head"><div><div class="eyebrow">Circle Talent</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Find your next VA</h1>
+    <p class="muted">Scores come from Circle Bestie simulations. We don't check IDs, so interview anyone before you share passwords or money.</p></div>
     <div class="tabs" id="tabbar"><button class="tab on" data-tab="market">Marketplace</button><button class="tab hidden" data-tab="source">Sourcing terminal</button><button class="tab hidden" data-tab="pipe">Pipeline</button></div></div>
 
   <div data-panel="market">
@@ -58,7 +58,7 @@ async function market() {
     <p class="muted small">${esc(t.bio || 'No bio yet.')}</p>
     <div class="chips" style="margin-bottom:1rem">${String(t.skills).split(',').filter(Boolean).map((s) => chip(s.trim())).join('')}</div>
     <div class="row between"><span class="muted small">${esc(t.rate || '')}</span>${canUnlock && t.id !== me.id ? `<button class="btn sm" data-unlock="${t.id}">${unlock_fee_php ? 'Unlock chat · ' + peso(unlock_fee_php) : 'Message, free'}</button>` : ''}</div></div>`).join('')
-    || '<div class="empty">No verified VAs match those filters yet.</div>';
+    || '<div class="empty">No VAs match those filters yet.</div>';
 }
 $('#mf').oninput = market;
 $('#market').onclick = async (e) => { const id = e.target.dataset.unlock; if (!id) return; e.target.disabled = true;
@@ -70,7 +70,7 @@ async function source() {
   $('#hubcounts').innerHTML = Object.entries(hub_counts).map(([h, n]) => chip('#' + h + ' · ' + n)).join('');
   $('#srows').innerHTML = results.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="faint small">${esc((r.headline || '').slice(0, 90))}</div></td>
     <td class="small">${esc(r.skills)}</td><td class="small">${esc(r.region || '—')}${r.hub ? '<br>#' + esc(r.hub) : ''}</td><td>${r.sim_score || '—'}</td>
-    <td>${r.source === 'member' ? chip(r.verified ? 'Verified member' : 'In KYC', r.verified ? 'ok' : 'warn') : chip('Ingested', 'info')}${r.url ? `<br><a class="small" href="${esc(r.url)}" target="_blank" rel="noopener nofollow">source</a>` : ''}</td>
+    <td>${r.source === 'member' ? chip(r.verified ? 'Member' : 'On hold', r.verified ? 'ok' : 'warn') : chip('Ingested', 'info')}${r.url ? `<br><a class="small" href="${esc(r.url)}" target="_blank" rel="noopener nofollow">source</a>` : ''}</td>
     <td><button class="btn quiet sm" data-add="${esc(r.ref)}" data-name="${esc(r.name)}">+ Pipeline</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No matches.</td></tr>';
 }
 let st; $('#sf').oninput = () => { clearTimeout(st); st = setTimeout(source, 300); };

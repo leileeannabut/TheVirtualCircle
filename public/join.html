@@ -6,7 +6,7 @@
 <title>Join the Circle — The Virtual Circle</title></head><body>
 <main class="wrap page" style="max-width:620px">
   <div class="center" style="margin-bottom:2rem"><div class="eyebrow">Circle Founders Cohort is open</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Join The Virtual Circle</h1>
-    <p class="muted" id="intro">It's free, and you're in right away. You can verify your ID later to unlock Talent, mentors and payouts.</p></div>
+    <p class="muted" id="intro">It's free, and everything is open to you right away.</p></div>
 
   <div class="card" id="auth">
     <form id="reg">
@@ -19,15 +19,15 @@
       <div id="va-only">
         <label>Experience</label>
         <div class="field-row">
-          <label class="inline card soft" style="margin:0;padding:1rem"><input type="radio" name="tier" value="newbie" checked><span><b>Aspiring</b><br><span class="muted small">New or under 1 year · Government ID</span></span></label>
-          <label class="inline card soft" style="margin:0;padding:1rem"><input type="radio" name="tier" value="seasoned"><span><b>Tenured</b><br><span class="muted small">1+ years · ID + proof of work</span></span></label>
+          <label class="inline card soft" style="margin:0;padding:1rem"><input type="radio" name="tier" value="newbie" checked><span><b>Aspiring</b><br><span class="muted small">New or under 1 year</span></span></label>
+          <label class="inline card soft" style="margin:0;padding:1rem"><input type="radio" name="tier" value="seasoned"><span><b>Tenured</b><br><span class="muted small">1 year or more</span></span></label>
         </div>
       </div>
       <div class="field-row"><div><label for="r-region">Where in the world are you?</label><select id="r-region" name="region"></select></div>
         <select id="r-hub" name="hub" hidden></select></div>
       <label for="r-ref">Referral code <span class="faint">(optional)</span></label><input id="r-ref" name="ref" maxlength="12" autocomplete="off">
       <label class="inline"><input type="checkbox" name="adult" required><span class="small">I am 18 years old or older.</span></label>
-      <label class="inline"><input type="checkbox" name="consent" required><span class="small">I agree to the <a href="/privacy.html" target="_blank">Privacy Notice</a> and consent to identity verification.</span></label>
+      <label class="inline"><input type="checkbox" name="consent" required><span class="small">I agree to the <a href="/privacy.html" target="_blank">Privacy Notice</a>.</span></label>
       <button class="btn block">Create my account</button><div class="msg" id="rm"></div>
       <p class="center small" style="margin-top:1rem">Already a member? <a href="#" id="to-login">Sign in</a></p>
     </form>
@@ -41,47 +41,11 @@
     </form>
   </div>
 
-  <div class="card hidden" id="otp">
-    <div class="eyebrow">Step 2 of 4</div><h2>Check your phone</h2><p class="muted">We sent a 6-digit code to <b id="otp-to"></b>. It expires in 5 minutes.</p>
-    <form id="otpf"><label for="code">Code</label><input id="code" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required style="font-size:1.4rem;letter-spacing:.4em;text-align:center">
-      <button class="btn block" style="margin-top:1.25rem">Verify</button></form>
-    <p class="center" style="margin-top:1rem"><button class="btn ghost sm" id="resend">Resend code</button></p><div class="msg" id="om"></div>
-  </div>
-
-  <div class="card hidden" id="kyc">
-    <div class="eyebrow" id="kyc-step">Step 3 of 4</div><h2>Verify your identity</h2>
-    <p class="muted">Everyone proves who they are. <b>Aspiring VAs</b>: Government ID + selfie. <b>Tenured VAs</b>: the same, plus proof of work experience, so we can rank you and unlock the right privileges. Files go to a private vault only our verification team can open, and we store a one-way hash of your ID number, never the number itself.</p>
-    <div class="notice warn hidden" id="kyc-note"></div>
-    <form id="kycf">
-      <div class="field-row"><div><label for="k-type">ID type</label><select id="k-type" name="id_type"><option>National ID</option><option>Passport</option><option>Driver's License</option><option>Residence Permit</option><option>Professional License</option><option>Other Government ID</option></select></div>
-        <div><label for="k-no">ID number</label><input id="k-no" name="id_number" required autocomplete="off"></div></div>
-      <label for="k-id">Photo of your ID <span class="faint">(JPG/PNG, under 5 MB)</span></label><input id="k-id" name="id_file" type="file" accept="image/jpeg,image/png,image/webp" required>
-      <label for="k-selfie">Selfie holding your ID</label><input id="k-selfie" name="selfie_file" type="file" accept="image/jpeg,image/png,image/webp" capture="user" required>
-      <div id="tenured" class="hidden"><hr class="divider"><h3>Proof of experience (tenured VAs)</h3>
-        <p class="muted small">Tenured VAs are ranked by proven work, so we can give you the right privileges (coaching, mentoring, leading squads). Upload what you have: certificate of employment, contract, payslip, or a client reference letter. Hide salary figures if you like.</p>
-        <div class="field-row"><div><label for="k-years">Years as a VA</label><input id="k-years" name="years" type="number" min="1" max="40" step="0.5"></div>
-          <div><label for="k-emp">Clients / employers</label><input id="k-emp" name="employers" placeholder="e.g. US real estate team, AU e-commerce store"></div></div>
-        <label for="k-roles">Your roles and main tasks</label><textarea id="k-roles" name="roles" style="min-height:80px" placeholder="Executive assistant: inbox, calendar, travel. Customer support on Zendesk…"></textarea>
-        <label for="k-ref">Reference contact <span class="faint">(optional; staff only)</span></label><input id="k-ref" name="reference" placeholder="Name and company of someone who can confirm your work">
-        <label>Proof documents <span class="faint">(1–3 files · JPG, PNG or PDF · under 5 MB each)</span></label>
-        <input name="proof_1" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"><input name="proof_2" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" style="margin-top:.4rem"><input name="proof_3" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" style="margin-top:.4rem"></div>
-      <button class="btn block" style="margin-top:1.5rem">Submit for review</button><div class="msg" id="km"></div>
-    </form>
-  </div>
-
-  <div class="card glow hidden center" id="review">
-    <div class="eyebrow" id="review-step">Step 4 of 4</div><div class="moon" style="width:72px;height:72px;margin:1rem auto 1.5rem"></div>
-    <h2>You're in the queue ✨</h2><p class="muted">A real person reviews every submission, usually within 24 hours. We'll let you know as soon as you're verified. Then the hubs, academy and marketplace open up.</p>
-    <a class="btn ghost" href="/app.html">Go to my dashboard</a>
-  </div>
 </main>
 <script type="module">
 import { api, $, $$, say, fingerprint, shell, busy } from '/js/app.js';
 const data = await shell();
-const cfg = await api('config').catch(() => ({ hubs: [], sms: true }));
-if (cfg.sms === false) { // no SMS provider yet: the mobile-code step is skipped
-  $('#kyc-step').textContent = 'Step 2 of 3'; $('#review-step').textContent = 'Step 3 of 3';
-}
+const cfg = await api('config').catch(() => ({ hubs: [] }));
 const want = new URLSearchParams(location.search).get('next') || '';
 const next = /^\/(?![\/\\])[\w\-./?=&#%]*$/.test(want) ? want : '/feed.html'; // same-site paths only
 const ref = new URLSearchParams(location.search).get('ref'); if (ref) $('#r-ref').value = ref;
@@ -102,22 +66,12 @@ $$('#type .tab').forEach((b) => b.onclick = () => { type = b.dataset.v; $$('#typ
 // an employer's link (/join.html?as=client) opens on the employer side
 if (new URLSearchParams(location.search).get('as') === 'client') $('#type .tab[data-v=client]').click();
 
-function step(u, kyc) {
-  ['auth', 'otp', 'kyc', 'review'].forEach((id) => $('#' + id).classList.add('hidden'));
-  if (!u) return $('#auth').classList.remove('hidden');
-  if (/^\/setup(\.html)?$/.test(next)) return location.replace(next); // the site owner is claiming Founder access
-  const verifying = u.status === 'active' && new URLSearchParams(location.search).get('verify') === '1' && !u.verified;
-  if (u.status === 'active' && !verifying) return location.replace(next);
-  if (verifying && kyc && kyc.status === 'pending') return $('#review').classList.remove('hidden');
-  if (u.status === 'pending_otp') { $('#otp-to').textContent = u.mobile; return $('#otp').classList.remove('hidden'); }
-  if (u.status === 'kyc_review') return $('#review').classList.remove('hidden');
-  if (kyc && kyc.status === 'rejected') { $('#kyc-note').textContent = 'Your last submission was not approved' + (kyc.note ? ': ' + kyc.note : '.') + ' Please try again with clearer photos.'; $('#kyc-note').classList.remove('hidden'); }
-  const tenured = u.account_type === 'va' && u.tier === 'seasoned';
-  $('#tenured').classList.toggle('hidden', !tenured); ['k-years', 'k-roles'].forEach((id) => ($('#' + id).required = tenured)); $('[name=proof_1]').required = tenured;
-  $('#kyc').classList.remove('hidden');
+function step(u) {
+  if (!u) return;
+  location.replace(next); // already signed in
 }
-const refresh = async () => { const d = await api('me'); step(d.user, d.kyc); };
-step(data.user, data.kyc);
+const refresh = async () => { const d = await api('me'); step(d.user); };
+step(data.user);
 
 $('#reg').onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target);
   busy(e.submitter, async () => { try {
@@ -126,10 +80,5 @@ $('#reg').onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.targe
   } catch (err) { say($('#rm'), err.message); } }); };
 $('#login').onsubmit = (e) => { e.preventDefault();
   busy(e.submitter, async () => { try { await api('auth/login', { body: Object.fromEntries(new FormData(e.target)) }); location.reload(); } catch (err) { say($('#lm'), err.message); } }); };
-$('#otpf').onsubmit = (e) => { e.preventDefault();
-  busy(e.submitter, async () => { try { await api('otp/verify', { body: { code: $('#code').value.trim() } }); await refresh(); } catch (err) { say($('#om'), err.message); } }); };
-$('#resend').onclick = async () => { try { await api('otp/send', { body: {} }); say($('#om'), 'New code sent.', 'ok'); } catch (err) { say($('#om'), err.message); } };
-$('#kycf').onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target);
-  busy(e.submitter, async () => { try { f.append('fingerprint', await fingerprint()); await api('kyc/submit', { form: f }); await refresh(); } catch (err) { say($('#km'), err.message); } }); };
 </script>
 </body></html>

@@ -24,20 +24,14 @@ export function need(c, roles) {
   if (roles && !roles.includes(c.user.role)) fail('You do not have access to this.', 403);
   return c.user;
 }
-// Everyone who signs up is active; "verified" means an approved ID (rank 1 and up) or the team.
-export const isVerified = (u) => (u.va_rank || 0) >= 1 || STAFF.includes(u.role);
-export function needVerified(c, roles) {
-  const u = needActive(c, roles);
-  if (!isVerified(u)) fail('Get verified to unlock this. Use the "Get verified" link at the top of the page; it takes about two minutes.', 403);
-  return u;
-}
+// Everyone who signs up is a full member straight away (rank 1). Nobody's ID is checked, so the site must not claim it is.
+// Ranks 2 and up come from proof of work that the team has reviewed.
 export function needActive(c, roles) {
   const u = need(c, roles);
-  if (u.status !== 'active' && !STAFF.includes(u.role)) fail('Finish verification (OTP + KYC) to unlock this.', 403);
+  if (u.status !== 'active' && !STAFF.includes(u.role)) fail('Your account is not active. Please contact the Circle team.', 403);
   return u;
 }
 export const publicUser = (u) => u && ({
-  verified: (u.va_rank || 0) >= 1 || STAFF.includes(u.role),
   id: u.id, name: u.name, email: u.email, mobile: u.mobile, mobile_verified: !!u.mobile_verified, role: u.role, account_type: u.account_type, tier: u.tier,
   status: u.status, region: u.region, hub: u.hub, skills: u.skills, bio: u.bio, rate: u.rate, sim_score: u.sim_score, badges: pj(u.badges, []),
   founder_slot: u.founder_slot, referral_code: u.referral_code, tin: u.tin, address: u.address, payout_account: u.payout_account,
@@ -50,6 +44,19 @@ export const cardUser = (u) => ({ id: u.id, name: u.name, tier: u.tier, region: 
 export async function addBadge(c, userId, badge) {
   const u = await c.db.first('SELECT badges FROM users WHERE id = ?', userId); if (!u) return;
   const list = pj(u.badges, []); if (!list.includes(badge)) { list.push(badge); await c.db.update('users', userId, { badges: list }); }
+}
+// Circle Founders Cohort: the first VAs to join get a numbered slot. The UNIQUE index keeps two sign-ups at once from sharing one.
+async function founderSlot(c, u) {
+  if (u.account_type !== 'va' || u.founder_slot || !['newbie', 'seasoned'].includes(u.tier)) return '';
+  const cap = cfgNum(c, u.tier === 'newbie' ? 'founders_newbie_cap' : 'founders_seasoned_cap');
+  for (let tries = 0; tries < 5; tries++) {
+    const t = await c.db.first("SELECT COUNT(*) n, IFNULL(MAX(CAST(substr(founder_slot, instr(founder_slot, '-') + 1) AS INTEGER)), 0) top FROM users WHERE founder_slot IS NOT NULL AND tier = ?", u.tier);
+    if (t.n >= cap) return '';
+    const slot = `${u.tier}-${t.top + 1}`;
+    try { await c.db.update('users', u.id, { founder_slot: slot }); } catch (e) { if (/UNIQUE/.test(e.message)) continue; throw e; }
+    await addBadge(c, u.id, 'Founding Member'); return slot;
+  }
+  return '';
 }
 export const dmId = (a, b) => 'dm:' + [a, b].sort().join(':');
 async function dmAllowed(c, ch) {
@@ -128,7 +135,7 @@ export const ROUTES = {
     const referrer = ref ? await c.db.first("SELECT 1 FROM users WHERE referral_code = ? AND account_type <> 'host'", ref) : null;
     const fp = b.fingerprint ? await sha256(String(b.fingerprint)) : '';
     const u = { id: uid(), email, name, mobile, mobile_verified: 0, pw_hash: await hashPw(b.password), role: type, account_type: type, tier,
-      status: 'active', // simple sign-up: members get in right away; ID verification comes later ("Get verified")
+      status: 'active', va_rank: 1, // simple sign-up: full membership right away, with no ID check
       region: clean(b.region, 20), hub: clean(b.hub, 40), badges: '[]', risk_points: 0, muted_until: 0,
       referral_code: randHex(3).toUpperCase(), referred_by: referrer ? ref : '', fingerprint: fp, consent_at: now(), created_at: now() };
     try { await c.db.insert('users', u); } catch (e) { if (/UNIQUE/.test(e.message)) fail('That email or mobile is already registered.', 409); throw e; }
@@ -136,6 +143,7 @@ export const ROUTES = {
       const dup = await c.db.first('SELECT COUNT(*) n FROM users WHERE fingerprint = ? AND id <> ?', fp, u.id);
       if (dup.n) await penalize(c, u, 'dup_fingerprint', `${dup.n} other account(s) share this device`, 'high');
     }
+    await founderSlot(c, u);
     c.user = u; await audit(c, 'register', u.id, `${type} ${tier}`);
     return { ok: true, next: 'feed', _session: u.id };
   },
@@ -177,7 +185,6 @@ export const ROUTES = {
   },
   async 'GET me'(c) {
     if (!c.user) return { user: null };
-    if (c.user.status === 'pending_otp' && !smsOn(c)) { await c.db.run("UPDATE users SET status = 'pending_kyc' WHERE id = ? AND status = 'pending_otp'", c.user.id); c.user.status = 'pending_kyc'; }
     const [k, m, p] = await Promise.all([
       c.db.first('SELECT status, note FROM kyc WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', c.user.id),
       c.db.first('SELECT 1 FROM mentors WHERE user_id = ?', c.user.id),
@@ -186,7 +193,7 @@ export const ROUTES = {
   },
   async 'POST otp/send'(c) {
     const u = need(c); if (u.mobile_verified) return { ok: true };
-    if (!smsOn(c)) return { ok: true, next: 'kyc' }; // SMS is off: nothing to send
+    if (!smsOn(c)) return { ok: true }; // SMS is off: nothing to send
     await rate(c, 'otp:' + u.id, 3, 300); await sendOtp(c, u); return { ok: true };
   },
   async 'POST otp/verify'(c) {
@@ -196,34 +203,25 @@ export const ROUTES = {
     if (o.tries >= 5) { await c.db.run('DELETE FROM otps WHERE user_id = ?', u.id); fail('Too many wrong codes. Tap resend.', 429); }
     if (!safeEqual(await sha256(clean(c.body.code, 6) + u.id), o.code_hash)) { await c.db.run('UPDATE otps SET tries = tries + 1 WHERE user_id = ?', u.id); fail('That code is not right.'); }
     await c.db.batch([c.db.stmt('DELETE FROM otps WHERE user_id = ?', u.id),
-      c.db.updateStmt('users', u.id, { mobile_verified: 1, status: u.status === 'pending_otp' ? 'pending_kyc' : u.status })]);
-    return { ok: true, next: 'kyc' };
+      c.db.updateStmt('users', u.id, { mobile_verified: 1 })]);
+    return { ok: true };
   },
   async 'POST profile/update'(c) {
     const u = need(c); const b = c.body; const patch = {};
     for (const k of ['bio', 'region', 'hub', 'skills', 'address']) if (b[k] !== undefined) patch[k] = clean(b[k], k === 'bio' ? 600 : 200);
     if (b.rate !== undefined) patch.rate = clean(b.rate, 40);
-    if (b.payout_account !== undefined && b.payout_account !== '' && !isVerified(u)) fail('Get verified to add a payout number.', 403);
     if (b.payout_account !== undefined) { const p = clean(b.payout_account, 20).replace(/[\s-]/g, ''); if (p && !/^(\+63|0)9\d{9}$/.test(p)) fail('GCash number format: 09XXXXXXXXX'); patch.payout_account = p; }
     if (b.tin !== undefined) { const tin = clean(b.tin, 20); if (tin && !/^\d{3}-?\d{3}-?\d{3}(-?\d{3,5})?$/.test(tin)) fail('TIN format: 000-000-000-000'); patch.tin = tin; }
     if (patch.bio && OFF_PLATFORM.test(patch.bio)) { patch.bio = patch.bio.replace(new RegExp(OFF_PLATFORM.source, 'gi'), '').trim(); await penalize(c, u, 'off_platform', 'Contact details in profile bio'); }
     if (Object.keys(patch).length) await c.db.update('users', u.id, patch);
     return { user: publicUser({ ...u, ...patch }) };
   },
-  // Verification. Aspiring (newbie) VAs: Government ID + selfie. Tenured (seasoned) VAs: ID + selfie + proof of work
-  // experience and employment. Active members can later submit kind=upgrade with more proof to raise their rank.
+  // Asking for a higher rank with proof of work. (Earlier ID submissions stay in the kyc table and can still be reviewed.)
   async 'POST kyc/submit'(c) {
-    const u = need(c); const b = c.body;
-    const upgrade = b.kind === 'upgrade';
-    if (smsOn(c) && u.status === 'pending_otp' && !u.mobile_verified) fail('Verify your mobile number first.');
-    const hasId = await c.db.first("SELECT 1 FROM kyc WHERE user_id = ? AND kind <> 'upgrade' AND status IN ('pending','approved')", u.id);
-    if (upgrade ? !isVerified(u) : !!hasId) fail(upgrade ? 'Get verified first, then you can ask for a higher rank.' : 'Your verification is already submitted.', 409);
-    if (upgrade && (await c.db.first("SELECT 1 FROM kyc WHERE user_id = ? AND status = 'pending'", u.id))) fail('You already have a request under review.', 409);
-    if (storageMode(c) === 'none') fail('ID uploads open soon: our team is finishing setup. Please try again later.', 503);
-    if (!u.mobile_verified && !upgrade) { // no SMS check behind this account: cap uploads so scripts can't fill the Founder's Drive
-      await rate(c, 'kyc-net:' + ipBucket(c.ip), 3, 86400);
-      await rate(c, 'kyc-unverified', cfgNum(c, 'kyc_unverified_daily') || 100, 86400);
-    }
+    const u = needActive(c); const b = c.body;
+    if (b.kind !== 'upgrade') fail('You are already in. There is no ID check.', 409);
+    if (await c.db.first("SELECT 1 FROM kyc WHERE user_id = ? AND status = 'pending'", u.id)) fail('You already have a request under review.', 409);
+    if (storageMode(c) === 'none') fail('Rank requests open soon: our team is finishing setup. Please try again later.', 503);
     await rate(c, 'kyc:' + u.id, 3, 3600);
     const checkFile = (f, types, label) => {
       if (!f || typeof f === 'string') fail(`Upload ${label}.`);
@@ -231,35 +229,16 @@ export const ROUTES = {
       if (f.size > MAX_IMG) fail('Each file must be under 5 MB.');
     };
     const proofs = ['proof_1', 'proof_2', 'proof_3'].map((k) => b[k]).filter((f) => f && typeof f !== 'string' && f.size);
-    const needsExperience = upgrade || (u.account_type === 'va' && u.tier === 'seasoned');
-    let experience = {};
-    if (needsExperience) {
-      experience = { years: Math.max(0, Math.min(40, Number(b.years) || 0)), roles: clean(b.roles, 600), employers: clean(b.employers, 600), reference: clean(b.reference, 300) };
-      if (experience.years < 1) fail('Tenured VAs need at least 1 year of experience. Choose "Aspiring" if you are just starting.');
-      if (experience.roles.length < 20) fail('Describe your VA roles and main tasks (20+ characters).');
-      if (!proofs.length) fail('Upload at least one proof of work: certificate of employment, contract, payslip or client reference.');
-      proofs.forEach((f) => checkFile(f, [...IMG_TYPES, 'application/pdf'], 'proof of work'));
-    }
-    const flags = []; let idHash = '', idKey = '', selfieKey = '', fp = u.fingerprint;
+    const experience = { years: Math.max(0, Math.min(40, Number(b.years) || 0)), roles: clean(b.roles, 600), employers: clean(b.employers, 600), reference: clean(b.reference, 300) };
+    if (experience.years < 1) fail('A higher rank needs at least 1 year of experience.');
+    if (experience.roles.length < 20) fail('Describe your VA roles and main tasks (20+ characters).');
+    if (!proofs.length) fail('Upload at least one proof of work: certificate of employment, contract, payslip or client reference.');
+    proofs.forEach((f) => checkFile(f, [...IMG_TYPES, 'application/pdf'], 'proof of work'));
     const id = uid();
-    if (!upgrade) {
-      const idNo = clean(b.id_number, 40).replace(/[\s-]/g, '').toUpperCase();
-      if (idNo.length < 5) fail('Enter your ID number.');
-      checkFile(b.id_file, IMG_TYPES, 'a photo of your ID'); checkFile(b.selfie_file, IMG_TYPES, 'a selfie');
-      if (!c.env.PEPPER) fail('Server is missing PEPPER.', 500);
-      idHash = await hmac(c.env.PEPPER, clean(b.id_type, 30) + ':' + idNo);
-      if (await c.db.first('SELECT 1 FROM kyc WHERE id_hash = ? AND user_id <> ?', idHash, u.id)) { flags.push('duplicate_id'); await penalize(c, u, 'dup_id', 'Government ID already used by another account', 'high'); }
-      fp = b.fingerprint ? await sha256(String(b.fingerprint)) : u.fingerprint;
-      if (fp && await c.db.first('SELECT 1 FROM users WHERE fingerprint = ? AND id <> ?', fp, u.id)) flags.push('duplicate_device');
-      idKey = await putFile(c, { folder: 'kyc', name: `${u.id}-${id}-id`, bytes: await b.id_file.arrayBuffer(), contentType: b.id_file.type });
-      selfieKey = await putFile(c, { folder: 'kyc', name: `${u.id}-${id}-selfie`, bytes: await b.selfie_file.arrayBuffer(), contentType: b.selfie_file.type });
-    }
     const proofKeys = [];
     for (const [i, f] of proofs.entries()) proofKeys.push(await putFile(c, { folder: 'kyc', name: `${u.id}-${id}-proof${i + 1}`, bytes: await f.arrayBuffer(), contentType: f.type }));
-    const stmts = [c.db.insertStmt('kyc', { id, user_id: u.id, kind: upgrade ? 'upgrade' : needsExperience ? 'tenured' : 'identity', id_type: upgrade ? '—' : clean(b.id_type, 30), id_hash: idHash,
-      id_file: idKey, selfie_file: selfieKey, proof_files: proofKeys, experience, fingerprint: fp, status: 'pending', flags, created_at: now() })];
-    await c.db.batch(stmts);
-    return { ok: true, flags: flags.length };
+    await c.db.insert('kyc', { id, user_id: u.id, kind: 'upgrade', id_type: '—', id_hash: '', id_file: '', selfie_file: '', proof_files: proofKeys, experience, fingerprint: u.fingerprint, status: 'pending', flags: [], created_at: now() });
+    return { ok: true };
   },
 
   // ───────── Circle Hubs ─────────
@@ -296,7 +275,7 @@ export const ROUTES = {
     return { talent: rows.map(cardUser), unlock_fee_php: cfgNum(c, 'unlock_fee_php') };
   },
   async 'POST talent/unlock'(c) {
-    const u = needVerified(c, ['client', 'recruiter', ...STAFF]);
+    const u = needActive(c, ['client', 'recruiter', ...STAFF]);
     const va = await c.db.first("SELECT * FROM users WHERE id = ? AND account_type = 'va' AND status = 'active' AND va_rank >= 1", c.body.va_id);
     if (!va) fail('That VA is not available.', 404);
     let m = await c.db.first("SELECT * FROM matches_and_unlocks WHERE client_id = ? AND va_id = ? AND type = 'unlock'", u.id, va.id);
@@ -495,7 +474,7 @@ export const ROUTES = {
     return { id: (await c.db.insert('modules', { ...row, mentor_id: mt.id, sales: 0 })).id };
   },
   async 'POST mentor/buy'(c) {
-    const u = needVerified(c);
+    const u = needActive(c);
     const m = await c.db.first(`SELECT m.*, t.user_id AS mentor_user FROM modules m JOIN mentors t ON t.id = m.mentor_id JOIN users u ON u.id = t.user_id WHERE m.id = ? AND m.active = 1 AND u.status = 'active' AND ((u.pro_until > ? AND u.va_rank >= ?) OR u.role IN ('founder','gm','ea','admin_it','moderator'))`,
       c.body.module_id, proCutoff(c), cfgJson(c, 'rank_privileges', {}).mentor ?? 2) || fail('Module not available.', 404);
     if (m.mentor_user === u.id) fail('This is your own module.', 409);
@@ -648,24 +627,14 @@ export const ROUTES = {
       return { ok: true };
     }
     if (approve) {
-      const rank = Math.max(1, Math.min(s.role === 'founder' ? 4 : 3, Number(c.body.rank) || (k.kind === 'tenured' ? 2 : 1)));
+      const rank = Math.max(1, u.va_rank || 0, Math.min(s.role === 'founder' ? 4 : 3, Number(c.body.rank) || (k.kind === 'tenured' ? 2 : 1)));
       const exp = pj(k.experience, {});
       await c.db.update('users', u.id, { status: 'active', va_rank: rank, years_experience: exp.years || 0 });
       await c.db.update('kyc', k.id, { rank_granted: rank });
-      if (u.account_type === 'va' && !u.founder_slot) {
-        // Founders slots: the UNIQUE index on founder_slot makes concurrent approvals safe (retry with the next number).
-        const cap = cfgNum(c, u.tier === 'newbie' ? 'founders_newbie_cap' : 'founders_seasoned_cap');
-        for (let tries = 0; tries < 5 && !slot; tries++) {
-          const taken = (await c.db.first('SELECT COUNT(*) n FROM users WHERE founder_slot IS NOT NULL AND tier = ?', u.tier)).n;
-          if (taken >= cap) break;
-          try { await c.db.update('users', u.id, { founder_slot: `${u.tier}-${taken + 1}` }); slot = `${u.tier}-${taken + 1}`; } catch (e) { if (!/UNIQUE/.test(e.message)) throw e; }
-        }
-      }
-      await addBadge(c, u.id, 'Verified'); if (slot) await addBadge(c, u.id, 'Founding Member');
-      await sendSms(c, u.mobile, 'Welcome to The Virtual Circle! Your verification is approved. Keep the Virtual Circle Glowing ✨');
+      slot = await founderSlot(c, u);
+      await sendSms(c, u.mobile, 'Welcome to The Virtual Circle! Your documents are approved. Keep the Virtual Circle Glowing ✨');
     } else {
-      // (the member stays active: ID verification comes later)
-      await sendSms(c, u.mobile, 'The Virtual Circle: we could not verify your ID yet. Please sign in and resubmit.' + (note ? ' Note: ' + note : ''));
+      await notify(c, u.id, 'rank', 'We could not accept your documents this time. Your membership stays the same.' + (note ? ' Note: ' + note : ''), '/app.html');
     }
     await audit(c, approve ? 'kyc_approve' : 'kyc_reject', u.id, note);
     return { ok: true, founder_slot: slot };
@@ -737,7 +706,7 @@ export const ROUTES = {
       client: clean(b.client, 120), retainer_usd: Number(b.retainer_usd) || 0, status: clean(b.status, 20) || 'forming', start_date: clean(b.start_date, 20), notes: clean(b.notes, 600) };
     if (!row.name) fail('Name the squad.');
     if (row.retainer_usd && (row.retainer_usd < 1500 || row.retainer_usd > 5000)) fail('Retainers run $1,500–$5,000/mo.');
-    for (const id of [row.leader_id, ...row.members.split(',').filter(Boolean)]) if (!(await c.db.first("SELECT 1 FROM users WHERE id = ? AND account_type = 'va' AND status = 'active' AND va_rank >= 1", id))) fail('Squad leaders and members must be active, verified VAs: ' + id);
+    for (const id of [row.leader_id, ...row.members.split(',').filter(Boolean)]) if (!(await c.db.first("SELECT 1 FROM users WHERE id = ? AND account_type = 'va' AND status = 'active' AND va_rank >= 1", id))) fail('Squad leaders and members must be active VAs: ' + id);
     let id = b.id;
     if (id) { const r = await c.db.update('squads', id, row); if (!r.meta.changes) fail('Not found', 404); } else id = (await c.db.insert('squads', row)).id;
     await addBadge(c, row.leader_id, 'Pod Leader'); await audit(c, 'squad_save', id, row.name);

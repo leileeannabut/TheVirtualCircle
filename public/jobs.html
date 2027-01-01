@@ -5,13 +5,13 @@
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
 <title>Circle Jobs — The Virtual Circle</title></head><body>
 <main class="wrap page">
-  <div class="page-head"><div><div class="eyebrow">Circle Jobs</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Real jobs from verified clients</h1>
-    <p class="muted">Direct posts come from ID-verified clients, and VAs apply free. Collected listings from other sites are auto-scanned for scam red flags.</p></div>
+  <div class="page-head"><div><div class="eyebrow">Circle Jobs</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Jobs made for VAs</h1>
+    <p class="muted">VAs apply free. Every post is scanned for scam red flags, but we don't check who employers are, so never pay or send your ID to get a job.</p></div>
     <div class="tabs"><button class="tab on" data-tab="board">Job board</button><button class="tab hidden" data-tab="post">Post a job</button><button class="tab hidden" data-tab="mine">My job posts</button></div></div>
 
   <div data-panel="board"><input id="q" placeholder="Search roles, companies, skills…" aria-label="Search jobs" style="margin-bottom:1rem"><div id="jobs" class="stack"></div></div>
 
-  <div data-panel="post" class="hidden"><form class="card glow" id="pf" style="max-width:760px"><h3>Post a job</h3><p class="muted small">Reach verified VAs. Applicants message you on-platform. <b id="fee">Free</b> for 30 days.</p>
+  <div data-panel="post" class="hidden"><form class="card glow" id="pf" style="max-width:760px"><h3>Post a job</h3><p class="muted small">Reach VAs. Applicants message you on-platform. <b id="fee">Free</b> for 30 days.</p>
     <div class="field-row"><div><label>Job title</label><input name="title" required></div><div><label>Company</label><input name="company"></div></div>
     <div class="field-row"><div><label>Rate</label><input name="rate" placeholder="$6–8/hr"></div><div><label>Location / hours</label><input name="location" placeholder="Remote · US EST hours"></div></div>
     <label>Skills (comma separated)</label><input name="tags" placeholder="Shopify, customer support, Canva">
@@ -31,7 +31,7 @@ if (new URLSearchParams(location.search).get('paid')) toast('Your job is live �
 async function board() {
   const { jobs } = await api('jobs/board?q=' + encodeURIComponent($('#q').value));
   $('#jobs').innerHTML = jobs.map((j) => `<div class="card"><div class="row between"><div><h3 style="margin:0">${esc(j.title)}</h3><span class="muted small">${esc(j.company || 'Company not listed')} · ${esc(j.location || 'Remote')}${j.rate ? ' · ' + esc(j.rate) : ''}</span></div>
-    ${j.direct ? chip('✓ Verified client', 'ok') : ratingChip(j.safety)}</div>
+    ${j.direct && j.safety === 'safe' ? chip('Posted here', 'info') : ratingChip(j.safety)}</div>
     ${j.description ? `<p class="small" style="white-space:pre-wrap;margin-top:.8rem">${esc(j.description.slice(0, 600))}${j.description.length > 600 ? '…' : ''}</p>` : ''}
     <div class="chips" style="margin:.6rem 0">${String(j.tags || '').split(',').filter(Boolean).map((t) => chip(t.trim())).join('')}${j.flags.map((f) => chip(f, 'warn')).join('')}</div>
     ${j.direct ? (j.mine ? `<a class="btn ghost sm" href="#mine">${j.applicants} applicant(s)</a>` : j.applied ? chip('✓ Applied', 'ok')

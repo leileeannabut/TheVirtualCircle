@@ -39,7 +39,7 @@ $('#me-avatar').innerHTML = avatar(me.name, 44, me.supporter);
 const hour = new Date().getHours();
 $('#hello').textContent = `${hour < 5 ? 'Still Up' : hour < 12 ? 'Good Morning' : hour < 18 ? 'Good Afternoon' : 'Good Evening'}, ${me.name.split(' ')[0]}`;
 $('#shift').textContent = 'It is ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' where you are. ' + (hour < 5 || hour > 20 ? 'The night shift is with you.' : 'See what the circle is talking about.');
-const todo = [[me.headline, 'Add a headline', '/profile.html'], [me.skills, 'List your skills', '/app.html'], [me.hub, 'Pick your home hub', '/app.html'], [me.verified, 'Get verified', '/join.html?verify=1']];
+const todo = [[me.headline, 'Add a headline', '/profile.html'], [me.skills, 'List your skills', '/app.html'], [me.hub, 'Pick your home hub', '/app.html']];
 $('#mecard').innerHTML = `<div class="row" style="flex-wrap:nowrap">${avatar(me.name, 56, me.supporter)}<div><a href="/profile.html" style="color:var(--text);font-weight:700;text-decoration:none">${esc(me.name)}</a>
   <div class="muted small">${esc(me.headline || me.rank_name || 'Virtual assistant')}</div></div></div>` +
   (todo.every((t) => t[0]) ? '' : `<h3 style="margin:18px 0 0">Finish Your Profile</h3><ul class="todo">${todo.map(([ok, t, h]) => `<li><a href="${h}" class="${ok ? 'done' : ''}"><i>${ok ? '✓' : ''}</i>${t}</a></li>`).join('')}</ul>`);

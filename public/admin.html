@@ -14,10 +14,10 @@
 </style></head><body>
 <main class="wrap page">
   <div class="page-head"><div><h1 style="font-size:clamp(2.6rem,5vw,4rem);font-weight:800">Admin</h1>
-    <p class="muted">See who has joined, who is active and what has been donated. The other tabs cover ID checks, safety, money and settings.</p></div></div>
+    <p class="muted">See who has joined, who is active and what has been donated. The other tabs cover rank requests, safety, money and settings.</p></div></div>
   <div class="tabs" id="tabbar" style="margin-bottom:2rem">
     <button class="tab" data-tab="people">Members</button><button class="tab" data-tab="pulse">Mon · Pulse</button><button class="tab" data-tab="esc">Wed · Escalations</button><button class="tab" data-tab="strat">Fri · Strategy</button>
-    <button class="tab" data-tab="kyc">KYC queue</button><button class="tab" data-tab="fin">Finance</button><button class="tab" data-tab="src">Sourcing feeds</button><button class="tab" data-tab="creators">Creators</button><button class="tab" data-tab="hosts">Hosts 🤖</button><button class="tab" data-tab="settings">Settings</button></div>
+    <button class="tab" data-tab="kyc">Rank requests</button><button class="tab" data-tab="fin">Finance</button><button class="tab" data-tab="src">Sourcing feeds</button><button class="tab" data-tab="creators">Creators</button><button class="tab" data-tab="hosts">Hosts 🤖</button><button class="tab" data-tab="settings">Settings</button></div>
 
   <div data-panel="pulse">
     <div class="grid g4" id="kpis"></div>
@@ -104,7 +104,7 @@
     <div class="row between" style="margin-bottom:1rem"><h2 style="margin:0">Member List <span class="muted" id="mcount"></span></h2><a class="btn ghost" id="mexport" href="/api/admin/members/export">Download Spreadsheet</a></div>
     <div class="field-row" style="margin-bottom:1rem">
       <input id="uq" type="search" placeholder="Search name, email, mobile" aria-label="Search members">
-      <select id="mshow" aria-label="Show"><option value="">Everyone</option><option value="va">VAs</option><option value="client">Employers</option><option value="unverified">ID not checked yet</option><option value="verified">ID verified</option><option value="donors">Donors</option><option value="quiet">Quiet for 30 days</option><option value="blocked">Suspended or banned</option></select>
+      <select id="mshow" aria-label="Show"><option value="">Everyone</option><option value="va">VAs</option><option value="client">Employers</option><option value="donors">Donors</option><option value="quiet">Quiet for 30 days</option><option value="blocked">Suspended or banned</option></select>
       <select id="msort" aria-label="Sort by"><option value="newest">Newest first</option><option value="seen">Last seen</option><option value="donated">Most donated</option><option value="name">Name</option></select>
     </div>
     <div class="table-wrap"><table class="mtable"><thead><tr><th>Member</th><th>Type</th><th>Status</th><th>Hub</th><th>Joined</th><th>Last seen</th><th>Donated</th><th>Role</th></tr></thead><tbody id="users"></tbody></table></div>
@@ -128,7 +128,7 @@ const fail = (e) => toast(e.message, 'err');
 const money = (n, c) => (c === 'USD' ? usd(n) : peso(n));
 
 async function pulse() { const p = await api('admin/pulse');
-  const k = [['Active members', p.members.active], ['Awaiting KYC', p.members.pending_kyc], ['New this week', p.members.new_7d], ['Revenue 7d (PHP)', peso(p.revenue_7d)],
+  const k = [['Active members', p.members.active], ['Older ID requests', p.members.pending_kyc], ['New this week', p.members.new_7d], ['Revenue 7d (PHP)', peso(p.revenue_7d)],
     ['Unpaid commissions', peso(p.unpaid_commissions)], ['Open escalations', p.open_escalations], ['New requests', p.open_requests], ['Squad MRR', usd(p.mrr_usd)],
     ['Simulations 7d', p.sims_7d], ['Scam reports 7d', p.scam_reports_7d], ['Placements', p.placements], ['Active squads', p.squads_active]];
   $('#kpis').innerHTML = k.map(([l, v]) => `<div class="card stat"><b>${v}</b><span>${l}</span></div>`).join('');
@@ -136,7 +136,7 @@ async function pulse() { const p = await api('admin/pulse');
   $('#founders').innerHTML = `<p class="small">Newbie ${p.founders.newbie} / ${p.founders.newbie_cap}</p>${bar(p.founders.newbie, p.founders.newbie_cap)}<p class="small">Seasoned ${p.founders.seasoned} / ${p.founders.seasoned_cap}</p>${bar(p.founders.seasoned, p.founders.seasoned_cap)}`;
   $('#hubs').innerHTML = p.hubs.map((h) => `<tr><td>#${esc(h.id)}</td><td>${h.members}</td><td>${h.messages_7d}</td></tr>`).join('');
   $('#lines').innerHTML = Object.entries(p.revenue_by_line).map(([k2, v]) => `<li><span>${esc(k2)}</span><b>${v.toLocaleString()}</b></li>`).join('') || '<li class="muted">No payments yet.</li>';
-  $('#top').innerHTML = p.top_users.map((u) => `<li><span>${esc(u.name)} <span class="faint small">#${esc(u.hub || '')}</span></span><b class="amber">${u.sim_score}</b></li>`).join('') || '<li class="muted">No verified VAs yet.</li>'; }
+  $('#top').innerHTML = p.top_users.map((u) => `<li><span>${esc(u.name)} <span class="faint small">#${esc(u.hub || '')}</span></span><b class="amber">${u.sim_score}</b></li>`).join('') || '<li class="muted">No VAs yet.</li>'; }
 
 async function esc_() { const { escalations } = await api('admin/escalations');
   $('#escs').innerHTML = escalations.map((e) => `<tr><td class="small nowrap">${when(e.ts)}</td><td><b>${esc(e.name || e.user_id)}</b><br>${chip(e.user_status || '?', e.user_status === 'active' ? 'ok' : 'bad')} <span class="faint small">${e.risk_points} pts</span></td>
@@ -159,7 +159,7 @@ $('#sqf').onsubmit = (e) => { e.preventDefault(); const d = Object.fromEntries(n
   busy(e.submitter, async () => { try { const r = await api('admin/squads/save', { body: d }); say($('#sqm'), 'Saved squad ' + r.id, 'ok'); e.target.reset(); } catch (err) { say($('#sqm'), err.message); } }); };
 
 async function kyc() { const { queue, rank_names } = await api('admin/kyc');
-  const KIND = { identity: ['Aspiring · ID check', 'info'], tenured: ['Tenured · ID + proof of work', 'amber'], upgrade: ['Rank upgrade request', 'ok'] };
+  const KIND = { identity: ['Earlier ID request', 'info'], tenured: ['Earlier ID + proof of work', 'amber'], upgrade: ['Rank upgrade request', 'ok'] };
   $('#kycq').innerHTML = queue.map((k) => `<div class="card" data-k="${k.id}"><div class="card-head"><div><h3 style="margin:0">${esc(k.name)}</h3><span class="muted small">${esc(k.email)} · ${esc(k.mobile)}${k.mobile_verified ? ' ✓' : ' <span class="chip warn" title="Signed up while SMS codes were off. Check the ID and selfie carefully.">mobile not verified</span>'}</span></div>${chip(...(KIND[k.kind] || KIND.identity))}</div>
     <div class="chips" style="margin-bottom:1rem">${k.has_id ? chip(k.id_type) : ''}${k.account_type === 'client' ? chip('client') : ''}${k.kind === 'upgrade' ? chip('Current: ' + (rank_names[k.current_rank] || k.current_rank)) : ''}
       ${k.flags.map((f) => chip('⚠ ' + f.replace('_', ' '), 'bad')).join('')}${k.risk_points ? chip(k.risk_points + ' risk pts', 'warn') : ''}</div>
@@ -170,7 +170,7 @@ async function kyc() { const { queue, rank_names } = await api('admin/kyc');
     <div class="field-row"><div><label>Rank if approved</label><select class="rank">${[1, 2, 3, 4].map((r) => `<option value="${r}" ${r === k.suggested_rank ? 'selected' : ''}>${r} · ${esc(rank_names[r] || '')}</option>`).join('')}</select></div>
       <div><label>Note to member <span class="faint">(sent if rejected)</span></label><input class="note" placeholder="e.g. ID photo is blurry"></div></div>
     <div class="row" style="margin-top:1rem"><button class="btn ok" data-a="1">Approve</button><button class="btn danger" data-a="0">Reject</button></div></div>`).join('')
-    || '<div class="empty" style="grid-column:1/-1">No pending verifications.</div>'; }
+    || '<div class="empty" style="grid-column:1/-1">No rank requests.</div>'; }
 $('#kycq').onclick = async (e) => { const b = e.target.closest('[data-a]'); if (!b) return; const card = b.closest('[data-k]');
   try { const r = await api('admin/kyc/review', { body: { id: card.dataset.k, approve: b.dataset.a === '1', note: $('.note', card).value, rank: Number($('.rank', card).value) } });
     toast(b.dataset.a === '1' ? 'Approved' + (r.founder_slot ? ' · Founders slot ' + r.founder_slot : '') + (r.rank ? ' · rank ' + r.rank : '') : 'Rejected', 'ok'); kyc(); } catch (err) { fail(err); } };
@@ -208,7 +208,7 @@ async function memberList() {
   $('#mcount').textContent = `(${nice(r.total)})`; $('#mpage').textContent = `Page ${r.page} of ${r.pages}`; $('#mprev').disabled = r.page <= 1; $('#mnext').disabled = r.page >= r.pages;
   const canRole = ['founder', 'admin_it', 'gm'].includes(me.role), day = (ts) => ts ? new Date(ts).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'Never';
   $('#users').innerHTML = r.members.map((m) => `<tr><td><a class="mname" href="/profile.html?id=${esc(m.id)}">${esc(m.name)}</a><br><span class="small">${esc(m.email)}</span><br><span class="small muted">${esc(m.mobile)}</span><details class="small muted"><summary>Member ID</summary>${esc(m.id)}</details></td>
-    <td>${m.type === 'client' ? 'Employer' : 'VA'}</td><td>${chip(m.status.replace(/_/g, ' '), m.status === 'active' ? 'ok' : ['banned', 'suspended'].includes(m.status) ? 'bad' : 'warn')}<br>${m.verified ? chip('ID verified', 'info') : chip('ID not checked', 'warn')}${m.risk ? '<br>' + chip(m.risk + ' risk pts', 'bad') : ''}</td>
+    <td>${m.type === 'client' ? 'Employer' : 'VA'}</td><td>${chip(m.status.replace(/_/g, ' '), m.status === 'active' ? 'ok' : ['banned', 'suspended'].includes(m.status) ? 'bad' : 'warn')}${m.risk ? '<br>' + chip(m.risk + ' risk pts', 'bad') : ''}</td>
     <td>${esc(m.hub || '—')}</td><td class="nowrap">${day(m.joined)}</td><td class="nowrap">${day(m.seen)}</td><td class="nowrap">${m.donated ? '<b>' + peso(m.donated) + '</b>' : '—'}${m.glow ? '<br>' + chip('Glow Keeper', 'amber') : ''}</td>
     <td>${canRole && m.role !== 'founder' ? `<select data-role="${esc(m.id)}" aria-label="Role of ${esc(m.name)}">${ROLES.map((x) => `<option ${x === m.role ? 'selected' : ''}>${x}</option>`).join('')}</select>` : esc(m.role)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No members match.</td></tr>';
 }
@@ -216,7 +216,7 @@ async function people() {
   if (!['founder', 'gm', 'admin_it'].includes(me.role)) $('#mexport').classList.add('hidden');
   const [s] = await Promise.all([api('admin/members/summary'), memberList(), donations()]);
   $('#mstats').innerHTML = [[nice(s.total), 'Total members', `${nice(s.vas)} VAs, ${nice(s.clients)} employers`], [nice(s.today), 'Joined today', `${nice(s.week)} in 7 days, ${nice(s.month)} in 30 days`], [nice(s.active_week), 'Active this week', 'Visited in the last 7 days'],
-    [nice(s.id_waiting), 'IDs waiting for you', `${nice(s.verified)} members verified`], [peso(s.donations.month), 'Donations this month', `${peso(s.donations.total)} from ${nice(s.donations.people)} ${s.donations.people === 1 ? 'person' : 'people'} so far`]]
+    [nice(s.id_waiting), 'Rank requests', 'Waiting for you'], [peso(s.donations.month), 'Donations this month', `${peso(s.donations.total)} from ${nice(s.donations.people)} ${s.donations.people === 1 ? 'person' : 'people'} so far`]]
     .map(([v, l, d]) => `<div class="card"><b>${v}</b><strong>${l}</strong><span>${d}</span></div>`).join('');
   const top = Math.max(1, ...s.joins.map((d) => d.n));
   $('#joinbars').innerHTML = s.joins.map((d) => `<i style="height:${d.n ? Math.max(6, Math.round(100 * d.n / top)) : 2}%" class="${d.n ? '' : 'none'}" title="${d.day}: ${d.n} joined"></i>`).join('');

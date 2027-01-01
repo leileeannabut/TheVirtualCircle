@@ -415,16 +415,16 @@ function can(c, u, priv) {
 }
 function needPriv(c, priv, msg) {
   const u = needActive(c);
-  if (!can(c, u, priv)) fail(msg || "Your verification rank does not include this yet. Raise your rank from your dashboard.", 403);
+  if (!can(c, u, priv)) fail(msg || "Your rank does not include this yet. Raise your rank from your dashboard.", 403);
   return u;
 }
-async function notify(c, userId, type, text, link = "") {
+async function notify2(c, userId, type, text, link = "") {
   if (!userId || c.user && userId === c.user.id) return;
   await c.db.insert("notifications", { ts: now(), user_id: userId, type, text: clean(text, 240), link, read: 0 });
 }
 var authorSql = "u.id AS author_id, u.name AS author_name, u.va_rank AS author_rank, u.account_type AS author_type, u.role AS author_role, u.supporter_until AS author_supporter_until, u.ambassador_until AS author_ambassador_until, u.pro_until AS author_pro_until, u.hub AS author_hub, u.headline AS author_headline";
 var author = (r, c) => ({ id: r.author_id, name: r.author_name, rank: r.author_rank || 0, rank_name: rankName(c, r.author_rank, r.author_type, r.author_role), pro: (r.author_pro_until || 0) > now(), supporter: (r.author_supporter_until || 0) > now(), ambassador: (r.author_ambassador_until || 0) > now(), host: r.author_type === "host", hub: r.author_hub, headline: r.author_headline });
-var rankName = (c, r, type, role) => role === "host" || type === "host" ? "Circle Host \xB7 AI" : STAFF.includes(role) ? "Circle Team" : type === "client" ? (r || 0) >= 1 ? "Verified Client" : "Client" : cfgJson(c, "rank_names", {})[String(r || 0)] || "Member";
+var rankName = (c, r, type, role) => role === "host" || type === "host" ? "Circle Host \xB7 AI" : STAFF.includes(role) ? "Circle Team" : type === "client" ? "Employer" : cfgJson(c, "rank_names", {})[String(r || 0)] || "Member";
 async function canDm(c, a, b) {
   const other = a === c.user.id ? b : a;
   const q = await c.db.first(`SELECT
@@ -565,7 +565,7 @@ var SOCIAL_ROUTES = {
     if (had) await c.db.run("UPDATE reactions SET type = ?, ts = ? WHERE post_id = ? AND user_id = ?", type, now(), p.id, u.id);
     else {
       await c.db.batch([c.db.insertStmt("reactions", { post_id: p.id, user_id: u.id, type, ts: now() }), c.db.stmt("UPDATE posts SET reactions = reactions + 1 WHERE id = ?", p.id)]);
-      await notify(c, p.user_id, "reaction", `${u.name} reacted to your post`, "/feed.html#" + p.id);
+      await notify2(c, p.user_id, "reaction", `${u.name} reacted to your post`, "/feed.html#" + p.id);
     }
     return { my_reaction: type, reactions: (await c.db.first("SELECT reactions FROM posts WHERE id = ?", p.id)).reactions };
   },
@@ -583,7 +583,7 @@ var SOCIAL_ROUTES = {
     if (!text) fail("Write a comment first.");
     const s = await screenText(c, u, text);
     await c.db.batch([c.db.insertStmt("comments", { id: uid(), post_id: p.id, ts: now(), user_id: u.id, text: s.text }), c.db.stmt("UPDATE posts SET comments = comments + 1 WHERE id = ?", p.id)]);
-    await notify(c, p.user_id, "comment", `${u.name} commented: "${s.text.slice(0, 80)}"`, "/feed.html#" + p.id);
+    await notify2(c, p.user_id, "comment", `${u.name} commented: "${s.text.slice(0, 80)}"`, "/feed.html#" + p.id);
     return { ok: true, flagged: s.flagged };
   },
   async "POST feed/remove"(c) {
@@ -632,11 +632,11 @@ var SOCIAL_ROUTES = {
     const back = await c.db.first("SELECT status FROM connections WHERE a = ? AND b = ?", other.id, u.id);
     if (back) {
       await c.db.run("UPDATE connections SET status = 'accepted', ts = ? WHERE a = ? AND b = ?", now(), other.id, u.id);
-      await notify(c, other.id, "connect", `${u.name} accepted your connection`, "/profile.html?id=" + u.id);
+      await notify2(c, other.id, "connect", `${u.name} accepted your connection`, "/profile.html?id=" + u.id);
       return { status: "accepted" };
     }
     const r = await c.db.run("INSERT OR IGNORE INTO connections (a, b, status, ts) VALUES (?, ?, 'pending', ?)", u.id, other.id, now());
-    if (r.meta.changes) await notify(c, other.id, "connect", `${u.name} wants to connect`, "/connections.html");
+    if (r.meta.changes) await notify2(c, other.id, "connect", `${u.name} wants to connect`, "/connections.html");
     return { status: "pending" };
   },
   async "POST connect/respond"(c) {
@@ -644,7 +644,7 @@ var SOCIAL_ROUTES = {
     const req = await c.db.first("SELECT * FROM connections WHERE a = ? AND b = ? AND status = 'pending'", c.body.user_id, u.id) || fail("Request not found", 404);
     if (c.body.accept) {
       await c.db.run("UPDATE connections SET status = 'accepted', ts = ? WHERE a = ? AND b = ?", now(), req.a, u.id);
-      await notify(c, req.a, "connect", `${u.name} accepted your connection`, "/profile.html?id=" + u.id);
+      await notify2(c, req.a, "connect", `${u.name} accepted your connection`, "/profile.html?id=" + u.id);
     } else await c.db.run("DELETE FROM connections WHERE a = ? AND b = ?", req.a, u.id);
     return { ok: true };
   },
@@ -907,8 +907,8 @@ var SOCIAL_ROUTES = {
       tags: clean(b.tags, 300),
       posted_at: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
       ingested_at: now(),
-      safety_rating: "safe",
-      safety_flags: "[]",
+      safety_rating: scan.rating,
+      safety_flags: scan.flags,
       hash: "direct:" + id,
       posted_by: u.id,
       status: "pending_payment",
@@ -947,7 +947,7 @@ var SOCIAL_ROUTES = {
     if (j.posted_by === u.id) fail("You can't apply to your own job.");
     const r = await c.db.run("INSERT OR IGNORE INTO job_applications (id, job_id, user_id, ts, note, status) VALUES (?,?,?,?,?,?)", uid(), j.id, u.id, now(), clean(c.body.note, 1500), "applied");
     if (!r.meta.changes) fail("You already applied.", 409);
-    await notify(c, j.posted_by, "application", `${u.name} applied to "${j.title}"`, "/jobs.html#mine");
+    await notify2(c, j.posted_by, "application", `${u.name} applied to "${j.title}"`, "/jobs.html#mine");
     return { ok: true };
   },
   async "GET jobs/applicants"(c) {
@@ -1275,7 +1275,7 @@ var MEMBERSHIP_ROUTES = {
     if (!r.meta.changes) fail("Already rated.", 409);
     await recomputeRating(c, bk.gig_id);
     await releaseCommission(c, bk.id);
-    await notify(c, bk.mentor_id, "gig", `${u.name} rated your session ${"\u2605".repeat(rating)}. Your earnings are released for the next payout.`, "/mentor.html#teaching");
+    await notify2(c, bk.mentor_id, "gig", `${u.name} rated your session ${"\u2605".repeat(rating)}. Your earnings are released for the next payout.`, "/mentor.html#teaching");
     return { ok: true };
   },
   async "POST gigs/cancel"(c) {
@@ -1287,7 +1287,7 @@ var MEMBERSHIP_ROUTES = {
     const r = await c.db.run("UPDATE gig_bookings SET status = 'cancelled', cancelled_by = ? WHERE id = ? AND status = 'confirmed'", byMentor ? "mentor" : "mentee", bk.id);
     if (!r.meta.changes) fail("Already changed.", 409);
     await voidAndRefund(c, bk, `cancelled by the ${byMentor ? "mentor" : "mentee"}`);
-    await notify(c, byMentor ? bk.mentee_id : bk.mentor_id, "gig", `"${bk.gig_title}" was cancelled by the ${byMentor ? "mentor" : "mentee"}.${byMentor ? " You will be refunded in full." : ""}`, byMentor ? "/mentor.html?for=learning" : "/mentor.html#teaching");
+    await notify2(c, byMentor ? bk.mentee_id : bk.mentor_id, "gig", `"${bk.gig_title}" was cancelled by the ${byMentor ? "mentor" : "mentee"}.${byMentor ? " You will be refunded in full." : ""}`, byMentor ? "/mentor.html?for=learning" : "/mentor.html#teaching");
     return { ok: true, refund: true };
   },
   async "POST gigs/dispute"(c) {
@@ -1307,7 +1307,7 @@ var MEMBERSHIP_ROUTES = {
       detail: `Booking ${bk.id} ("${bk.gig_title}", \u20B1${bk.amount}) disputed by ${u.name}: ${reason}`,
       status: "open"
     });
-    await notify(c, bk.mentor_id, "gig", `${u.name} reported a problem with "${bk.gig_title}". The Circle team will review it.`, "/mentor.html#teaching");
+    await notify2(c, bk.mentor_id, "gig", `${u.name} reported a problem with "${bk.gig_title}". The Circle team will review it.`, "/mentor.html#teaching");
     return { ok: true };
   },
   async "GET admin/gigs/disputes"(c) {
@@ -1326,8 +1326,8 @@ var MEMBERSHIP_ROUTES = {
       await voidAndRefund(c, bk, "dispute upheld: " + (bk.dispute || ""));
     } else fail("Choose release or refund.");
     await audit(c, "gig_dispute_" + c.body.outcome, bk.id, bk.dispute);
-    await notify(c, bk.mentee_id, "gig", c.body.outcome === "refund" ? `Your problem report for "${bk.gig_title}" was upheld. You will be refunded.` : `Your problem report for "${bk.gig_title}" was reviewed and closed.`, "/mentor.html?for=learning");
-    await notify(c, bk.mentor_id, "gig", c.body.outcome === "release" ? `The report on "${bk.gig_title}" was closed. Your earnings are released.` : `The report on "${bk.gig_title}" was upheld; the mentee is refunded.`, "/mentor.html#teaching");
+    await notify2(c, bk.mentee_id, "gig", c.body.outcome === "refund" ? `Your problem report for "${bk.gig_title}" was upheld. You will be refunded.` : `Your problem report for "${bk.gig_title}" was reviewed and closed.`, "/mentor.html?for=learning");
+    await notify2(c, bk.mentor_id, "gig", c.body.outcome === "release" ? `The report on "${bk.gig_title}" was closed. Your earnings are released.` : `The report on "${bk.gig_title}" was upheld; the mentee is refunded.`, "/mentor.html#teaching");
     return { ok: true };
   }
 };
@@ -1935,19 +1935,12 @@ function need(c, roles) {
   if (roles && !roles.includes(c.user.role)) fail("You do not have access to this.", 403);
   return c.user;
 }
-var isVerified = (u) => (u.va_rank || 0) >= 1 || STAFF.includes(u.role);
-function needVerified(c, roles) {
-  const u = needActive(c, roles);
-  if (!isVerified(u)) fail('Get verified to unlock this. Use the "Get verified" link at the top of the page; it takes about two minutes.', 403);
-  return u;
-}
 function needActive(c, roles) {
   const u = need(c, roles);
-  if (u.status !== "active" && !STAFF.includes(u.role)) fail("Finish verification (OTP + KYC) to unlock this.", 403);
+  if (u.status !== "active" && !STAFF.includes(u.role)) fail("Your account is not active. Please contact the Circle team.", 403);
   return u;
 }
 var publicUser = (u) => u && {
-  verified: (u.va_rank || 0) >= 1 || STAFF.includes(u.role),
   id: u.id,
   name: u.name,
   email: u.email,
@@ -2005,6 +1998,24 @@ async function addBadge(c, userId, badge) {
     list.push(badge);
     await c.db.update("users", userId, { badges: list });
   }
+}
+async function founderSlot(c, u) {
+  if (u.account_type !== "va" || u.founder_slot || !["newbie", "seasoned"].includes(u.tier)) return "";
+  const cap = cfgNum(c, u.tier === "newbie" ? "founders_newbie_cap" : "founders_seasoned_cap");
+  for (let tries = 0; tries < 5; tries++) {
+    const t = await c.db.first("SELECT COUNT(*) n, IFNULL(MAX(CAST(substr(founder_slot, instr(founder_slot, '-') + 1) AS INTEGER)), 0) top FROM users WHERE founder_slot IS NOT NULL AND tier = ?", u.tier);
+    if (t.n >= cap) return "";
+    const slot = `${u.tier}-${t.top + 1}`;
+    try {
+      await c.db.update("users", u.id, { founder_slot: slot });
+    } catch (e) {
+      if (/UNIQUE/.test(e.message)) continue;
+      throw e;
+    }
+    await addBadge(c, u.id, "Founding Member");
+    return slot;
+  }
+  return "";
 }
 var dmId = (a, b) => "dm:" + [a, b].sort().join(":");
 async function dmAllowed(c, ch) {
@@ -2112,7 +2123,8 @@ var ROUTES = {
       account_type: type,
       tier,
       status: "active",
-      // simple sign-up: members get in right away; ID verification comes later ("Get verified")
+      va_rank: 1,
+      // simple sign-up: full membership right away, with no ID check
       region: clean(b.region, 20),
       hub: clean(b.hub, 40),
       badges: "[]",
@@ -2134,6 +2146,7 @@ var ROUTES = {
       const dup = await c.db.first("SELECT COUNT(*) n FROM users WHERE fingerprint = ? AND id <> ?", fp, u.id);
       if (dup.n) await penalize(c, u, "dup_fingerprint", `${dup.n} other account(s) share this device`, "high");
     }
+    await founderSlot(c, u);
     c.user = u;
     await audit(c, "register", u.id, `${type} ${tier}`);
     return { ok: true, next: "feed", _session: u.id };
@@ -2190,10 +2203,6 @@ var ROUTES = {
   },
   async "GET me"(c) {
     if (!c.user) return { user: null };
-    if (c.user.status === "pending_otp" && !smsOn(c)) {
-      await c.db.run("UPDATE users SET status = 'pending_kyc' WHERE id = ? AND status = 'pending_otp'", c.user.id);
-      c.user.status = "pending_kyc";
-    }
     const [k, m, p] = await Promise.all([
       c.db.first("SELECT status, note FROM kyc WHERE user_id = ? ORDER BY created_at DESC LIMIT 1", c.user.id),
       c.db.first("SELECT 1 FROM mentors WHERE user_id = ?", c.user.id),
@@ -2204,7 +2213,7 @@ var ROUTES = {
   async "POST otp/send"(c) {
     const u = need(c);
     if (u.mobile_verified) return { ok: true };
-    if (!smsOn(c)) return { ok: true, next: "kyc" };
+    if (!smsOn(c)) return { ok: true };
     await rate(c, "otp:" + u.id, 3, 300);
     await sendOtp(c, u);
     return { ok: true };
@@ -2223,9 +2232,9 @@ var ROUTES = {
     }
     await c.db.batch([
       c.db.stmt("DELETE FROM otps WHERE user_id = ?", u.id),
-      c.db.updateStmt("users", u.id, { mobile_verified: 1, status: u.status === "pending_otp" ? "pending_kyc" : u.status })
+      c.db.updateStmt("users", u.id, { mobile_verified: 1 })
     ]);
-    return { ok: true, next: "kyc" };
+    return { ok: true };
   },
   async "POST profile/update"(c) {
     const u = need(c);
@@ -2233,7 +2242,6 @@ var ROUTES = {
     const patch = {};
     for (const k of ["bio", "region", "hub", "skills", "address"]) if (b[k] !== void 0) patch[k] = clean(b[k], k === "bio" ? 600 : 200);
     if (b.rate !== void 0) patch.rate = clean(b.rate, 40);
-    if (b.payout_account !== void 0 && b.payout_account !== "" && !isVerified(u)) fail("Get verified to add a payout number.", 403);
     if (b.payout_account !== void 0) {
       const p = clean(b.payout_account, 20).replace(/[\s-]/g, "");
       if (p && !/^(\+63|0)9\d{9}$/.test(p)) fail("GCash number format: 09XXXXXXXXX");
@@ -2251,21 +2259,13 @@ var ROUTES = {
     if (Object.keys(patch).length) await c.db.update("users", u.id, patch);
     return { user: publicUser({ ...u, ...patch }) };
   },
-  // Verification. Aspiring (newbie) VAs: Government ID + selfie. Tenured (seasoned) VAs: ID + selfie + proof of work
-  // experience and employment. Active members can later submit kind=upgrade with more proof to raise their rank.
+  // Asking for a higher rank with proof of work. (Earlier ID submissions stay in the kyc table and can still be reviewed.)
   async "POST kyc/submit"(c) {
-    const u = need(c);
+    const u = needActive(c);
     const b = c.body;
-    const upgrade = b.kind === "upgrade";
-    if (smsOn(c) && u.status === "pending_otp" && !u.mobile_verified) fail("Verify your mobile number first.");
-    const hasId = await c.db.first("SELECT 1 FROM kyc WHERE user_id = ? AND kind <> 'upgrade' AND status IN ('pending','approved')", u.id);
-    if (upgrade ? !isVerified(u) : !!hasId) fail(upgrade ? "Get verified first, then you can ask for a higher rank." : "Your verification is already submitted.", 409);
-    if (upgrade && await c.db.first("SELECT 1 FROM kyc WHERE user_id = ? AND status = 'pending'", u.id)) fail("You already have a request under review.", 409);
-    if (storageMode(c) === "none") fail("ID uploads open soon: our team is finishing setup. Please try again later.", 503);
-    if (!u.mobile_verified && !upgrade) {
-      await rate(c, "kyc-net:" + ipBucket(c.ip), 3, 86400);
-      await rate(c, "kyc-unverified", cfgNum(c, "kyc_unverified_daily") || 100, 86400);
-    }
+    if (b.kind !== "upgrade") fail("You are already in. There is no ID check.", 409);
+    if (await c.db.first("SELECT 1 FROM kyc WHERE user_id = ? AND status = 'pending'", u.id)) fail("You already have a request under review.", 409);
+    if (storageMode(c) === "none") fail("Rank requests open soon: our team is finishing setup. Please try again later.", 503);
     await rate(c, "kyc:" + u.id, 3, 3600);
     const checkFile = (f, types, label) => {
       if (!f || typeof f === "string") fail(`Upload ${label}.`);
@@ -2273,53 +2273,16 @@ var ROUTES = {
       if (f.size > MAX_IMG) fail("Each file must be under 5 MB.");
     };
     const proofs = ["proof_1", "proof_2", "proof_3"].map((k) => b[k]).filter((f) => f && typeof f !== "string" && f.size);
-    const needsExperience = upgrade || u.account_type === "va" && u.tier === "seasoned";
-    let experience = {};
-    if (needsExperience) {
-      experience = { years: Math.max(0, Math.min(40, Number(b.years) || 0)), roles: clean(b.roles, 600), employers: clean(b.employers, 600), reference: clean(b.reference, 300) };
-      if (experience.years < 1) fail('Tenured VAs need at least 1 year of experience. Choose "Aspiring" if you are just starting.');
-      if (experience.roles.length < 20) fail("Describe your VA roles and main tasks (20+ characters).");
-      if (!proofs.length) fail("Upload at least one proof of work: certificate of employment, contract, payslip or client reference.");
-      proofs.forEach((f) => checkFile(f, [...IMG_TYPES, "application/pdf"], "proof of work"));
-    }
-    const flags = [];
-    let idHash = "", idKey = "", selfieKey = "", fp = u.fingerprint;
+    const experience = { years: Math.max(0, Math.min(40, Number(b.years) || 0)), roles: clean(b.roles, 600), employers: clean(b.employers, 600), reference: clean(b.reference, 300) };
+    if (experience.years < 1) fail("A higher rank needs at least 1 year of experience.");
+    if (experience.roles.length < 20) fail("Describe your VA roles and main tasks (20+ characters).");
+    if (!proofs.length) fail("Upload at least one proof of work: certificate of employment, contract, payslip or client reference.");
+    proofs.forEach((f) => checkFile(f, [...IMG_TYPES, "application/pdf"], "proof of work"));
     const id = uid();
-    if (!upgrade) {
-      const idNo = clean(b.id_number, 40).replace(/[\s-]/g, "").toUpperCase();
-      if (idNo.length < 5) fail("Enter your ID number.");
-      checkFile(b.id_file, IMG_TYPES, "a photo of your ID");
-      checkFile(b.selfie_file, IMG_TYPES, "a selfie");
-      if (!c.env.PEPPER) fail("Server is missing PEPPER.", 500);
-      idHash = await hmac(c.env.PEPPER, clean(b.id_type, 30) + ":" + idNo);
-      if (await c.db.first("SELECT 1 FROM kyc WHERE id_hash = ? AND user_id <> ?", idHash, u.id)) {
-        flags.push("duplicate_id");
-        await penalize(c, u, "dup_id", "Government ID already used by another account", "high");
-      }
-      fp = b.fingerprint ? await sha256(String(b.fingerprint)) : u.fingerprint;
-      if (fp && await c.db.first("SELECT 1 FROM users WHERE fingerprint = ? AND id <> ?", fp, u.id)) flags.push("duplicate_device");
-      idKey = await putFile(c, { folder: "kyc", name: `${u.id}-${id}-id`, bytes: await b.id_file.arrayBuffer(), contentType: b.id_file.type });
-      selfieKey = await putFile(c, { folder: "kyc", name: `${u.id}-${id}-selfie`, bytes: await b.selfie_file.arrayBuffer(), contentType: b.selfie_file.type });
-    }
     const proofKeys = [];
     for (const [i, f] of proofs.entries()) proofKeys.push(await putFile(c, { folder: "kyc", name: `${u.id}-${id}-proof${i + 1}`, bytes: await f.arrayBuffer(), contentType: f.type }));
-    const stmts = [c.db.insertStmt("kyc", {
-      id,
-      user_id: u.id,
-      kind: upgrade ? "upgrade" : needsExperience ? "tenured" : "identity",
-      id_type: upgrade ? "\u2014" : clean(b.id_type, 30),
-      id_hash: idHash,
-      id_file: idKey,
-      selfie_file: selfieKey,
-      proof_files: proofKeys,
-      experience,
-      fingerprint: fp,
-      status: "pending",
-      flags,
-      created_at: now()
-    })];
-    await c.db.batch(stmts);
-    return { ok: true, flags: flags.length };
+    await c.db.insert("kyc", { id, user_id: u.id, kind: "upgrade", id_type: "\u2014", id_hash: "", id_file: "", selfie_file: "", proof_files: proofKeys, experience, fingerprint: u.fingerprint, status: "pending", flags: [], created_at: now() });
+    return { ok: true };
   },
   // ───────── Circle Hubs ─────────
   async "GET hubs/messages"(c) {
@@ -2367,7 +2330,7 @@ var ROUTES = {
     return { talent: rows.map(cardUser), unlock_fee_php: cfgNum(c, "unlock_fee_php") };
   },
   async "POST talent/unlock"(c) {
-    const u = needVerified(c, ["client", "recruiter", ...STAFF]);
+    const u = needActive(c, ["client", "recruiter", ...STAFF]);
     const va = await c.db.first("SELECT * FROM users WHERE id = ? AND account_type = 'va' AND status = 'active' AND va_rank >= 1", c.body.va_id);
     if (!va) fail("That VA is not available.", 404);
     let m = await c.db.first("SELECT * FROM matches_and_unlocks WHERE client_id = ? AND va_id = ? AND type = 'unlock'", u.id, va.id);
@@ -2605,7 +2568,7 @@ ${transcript}`, { json: true, temperature: 0.2 });
     return { id: (await c.db.insert("modules", { ...row2, mentor_id: mt.id, sales: 0 })).id };
   },
   async "POST mentor/buy"(c) {
-    const u = needVerified(c);
+    const u = needActive(c);
     const m = await c.db.first(
       `SELECT m.*, t.user_id AS mentor_user FROM modules m JOIN mentors t ON t.id = m.mentor_id JOIN users u ON u.id = t.user_id WHERE m.id = ? AND m.active = 1 AND u.status = 'active' AND ((u.pro_until > ? AND u.va_rank >= ?) OR u.role IN ('founder','gm','ea','admin_it','moderator'))`,
       c.body.module_id,
@@ -2809,28 +2772,14 @@ ${transcript}`, { json: true, temperature: 0.2 });
       return { ok: true };
     }
     if (approve) {
-      const rank = Math.max(1, Math.min(s.role === "founder" ? 4 : 3, Number(c.body.rank) || (k.kind === "tenured" ? 2 : 1)));
+      const rank = Math.max(1, u.va_rank || 0, Math.min(s.role === "founder" ? 4 : 3, Number(c.body.rank) || (k.kind === "tenured" ? 2 : 1)));
       const exp = pj(k.experience, {});
       await c.db.update("users", u.id, { status: "active", va_rank: rank, years_experience: exp.years || 0 });
       await c.db.update("kyc", k.id, { rank_granted: rank });
-      if (u.account_type === "va" && !u.founder_slot) {
-        const cap = cfgNum(c, u.tier === "newbie" ? "founders_newbie_cap" : "founders_seasoned_cap");
-        for (let tries = 0; tries < 5 && !slot; tries++) {
-          const taken = (await c.db.first("SELECT COUNT(*) n FROM users WHERE founder_slot IS NOT NULL AND tier = ?", u.tier)).n;
-          if (taken >= cap) break;
-          try {
-            await c.db.update("users", u.id, { founder_slot: `${u.tier}-${taken + 1}` });
-            slot = `${u.tier}-${taken + 1}`;
-          } catch (e) {
-            if (!/UNIQUE/.test(e.message)) throw e;
-          }
-        }
-      }
-      await addBadge(c, u.id, "Verified");
-      if (slot) await addBadge(c, u.id, "Founding Member");
-      await sendSms(c, u.mobile, "Welcome to The Virtual Circle! Your verification is approved. Keep the Virtual Circle Glowing \u2728");
+      slot = await founderSlot(c, u);
+      await sendSms(c, u.mobile, "Welcome to The Virtual Circle! Your documents are approved. Keep the Virtual Circle Glowing \u2728");
     } else {
-      await sendSms(c, u.mobile, "The Virtual Circle: we could not verify your ID yet. Please sign in and resubmit." + (note ? " Note: " + note : ""));
+      await notify(c, u.id, "rank", "We could not accept your documents this time. Your membership stays the same." + (note ? " Note: " + note : ""), "/app.html");
     }
     await audit(c, approve ? "kyc_approve" : "kyc_reject", u.id, note);
     return { ok: true, founder_slot: slot };
@@ -2923,7 +2872,7 @@ ${transcript}`, { json: true, temperature: 0.2 });
     };
     if (!row2.name) fail("Name the squad.");
     if (row2.retainer_usd && (row2.retainer_usd < 1500 || row2.retainer_usd > 5e3)) fail("Retainers run $1,500\u2013$5,000/mo.");
-    for (const id2 of [row2.leader_id, ...row2.members.split(",").filter(Boolean)]) if (!await c.db.first("SELECT 1 FROM users WHERE id = ? AND account_type = 'va' AND status = 'active' AND va_rank >= 1", id2)) fail("Squad leaders and members must be active, verified VAs: " + id2);
+    for (const id2 of [row2.leader_id, ...row2.members.split(",").filter(Boolean)]) if (!await c.db.first("SELECT 1 FROM users WHERE id = ? AND account_type = 'va' AND status = 'active' AND va_rank >= 1", id2)) fail("Squad leaders and members must be active VAs: " + id2);
     let id = b.id;
     if (id) {
       const r = await c.db.update("squads", id, row2);
@@ -3191,7 +3140,7 @@ var DONATION_ROUTES = {
       throw e;
     }
     const team = await c.db.all(`SELECT id FROM users WHERE status = 'active' AND id <> ? AND role IN (${CHECKERS.map(() => "?").join(",")})`, u.id, ...CHECKERS);
-    for (const t of team) await notify(c, t.id, "donation", `${u.name} says they sent ${currency} ${amount.toLocaleString("en-US")} by ${METHODS[method]}. Reference ${reference}. Please check that it arrived.`, "/admin.html");
+    for (const t of team) await notify2(c, t.id, "donation", `${u.name} says they sent ${currency} ${amount.toLocaleString("en-US")} by ${METHODS[method]}. Reference ${reference}. Please check that it arrived.`, "/admin.html");
     const devices = await c.db.all(`SELECT p.endpoint FROM push_subs p JOIN users x ON x.id = p.user_id WHERE x.status = 'active' AND x.role IN (${CHECKERS.map(() => "?").join(",")}) LIMIT 20`, ...CHECKERS);
     await c.later(pushTo(c, devices));
     return { ok: true };
@@ -3264,14 +3213,14 @@ var DONATION_ROUTES = {
         throw e;
       }
     }
-    await notify(c, d.user_id, "support", received ? `Your \u20B1${amount.toLocaleString("en-US")} donation arrived. Thank you for keeping the Circle glowing \u2728` : `We could not find your ${METHODS[d.method]} donation (reference ${d.reference}). Please check the number and send it in again.`, "/pro.html");
+    await notify2(c, d.user_id, "support", received ? `Your \u20B1${amount.toLocaleString("en-US")} donation arrived. Thank you for keeping the Circle glowing \u2728` : `We could not find your ${METHODS[d.method]} donation (reference ${d.reference}). Please check the number and send it in again.`, "/pro.html");
     await audit(c, received ? "donation_confirmed" : "donation_rejected", d.id, `${received ? "\u20B1" : d.currency + " "}${amount} ${d.method}${foreign && received ? ` (sent ${d.currency} ${d.amount})` : ""}`);
     return { ok: true };
   }
 };
 
 // src/schema.js
-var SCHEMA_VERSION = 13;
+var SCHEMA_VERSION = 14;
 var MIGRATIONS = {
   1: [
     "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
@@ -3516,6 +3465,24 @@ var MIGRATIONS = {
     "ALTER TABLE donation_reports ADD COLUMN currency TEXT NOT NULL DEFAULT 'PHP'",
     "CREATE TABLE push_subs (endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL, ts INTEGER NOT NULL)",
     "INSERT INTO config (key, value, note) VALUES ('wise_name', '', 'System: donation account'), ('wise_link', '', 'System: donation account'), ('push_keys', '', 'System: alert signing key')"
+  ],
+  14: [
+    // no ID check: everyone is a full member. Suspended and banned accounts stay that way; higher ranks are kept.
+    "UPDATE users SET va_rank = 1 WHERE va_rank < 1 AND account_type <> 'host'",
+    "UPDATE users SET status = 'active' WHERE status IN ('pending_otp', 'pending_kyc', 'kyc_review')",
+    // Founders Cohort slots for the earliest VAs, numbered by join date after any slot already given
+    `CREATE TABLE founder_fill AS SELECT u.id, u.tier, ROW_NUMBER() OVER (PARTITION BY u.tier ORDER BY u.created_at, u.id) rn FROM users u
+      WHERE u.account_type = 'va' AND u.role = 'va' AND u.status = 'active' AND u.founder_slot IS NULL AND u.tier IN ('newbie', 'seasoned')`,
+    `CREATE TABLE founder_base AS SELECT t.tier, (SELECT COUNT(*) FROM users f WHERE f.tier = t.tier AND f.founder_slot IS NOT NULL) used,
+      (SELECT IFNULL(MAX(CAST(substr(f.founder_slot, instr(f.founder_slot, '-') + 1) AS INTEGER)), 0) FROM users f WHERE f.tier = t.tier AND f.founder_slot IS NOT NULL) top,
+      IFNULL((SELECT CAST(value AS INTEGER) FROM config WHERE key = 'founders_' || t.tier || '_cap'), 0) cap FROM (SELECT 'newbie' tier UNION ALL SELECT 'seasoned') t`,
+    `UPDATE OR IGNORE users SET founder_slot = (SELECT x.tier || '-' || (b.top + x.rn) FROM founder_fill x JOIN founder_base b ON b.tier = x.tier WHERE x.id = users.id)
+      WHERE id IN (SELECT x.id FROM founder_fill x JOIN founder_base b ON b.tier = x.tier WHERE b.used + x.rn <= b.cap)`,
+    "DROP TABLE founder_fill",
+    "DROP TABLE founder_base",
+    "UPDATE users SET badges = json_insert(badges, '$[#]', 'Founding Member') WHERE founder_slot IS NOT NULL AND json_valid(badges) AND instr(badges, 'Founding Member') = 0",
+    "UPDATE config SET value = json_set(value, '$.0', 'Circle VA', '$.1', 'Circle VA'), note = 'Ranks shown on profiles' WHERE key = 'rank_names' AND json_valid(value)",
+    "DELETE FROM config WHERE key = 'kyc_unverified_daily'"
   ]
 };
 
@@ -3673,7 +3640,7 @@ var COMEDY_ROUTES = {
     } else if (had) await c.db.run("UPDATE comedy_reactions SET type = ?, ts = ? WHERE target_id = ? AND user_id = ?", type, now(), t.id, u.id);
     else {
       await c.db.batch([c.db.insertStmt("comedy_reactions", { target_id: t.id, user_id: u.id, type, ts: now() }), c.db.stmt(`UPDATE ${t.table} SET laughs = laughs + 1 WHERE id = ?`, t.id)]);
-      await notify(c, t.owner, "comedy", `${u.name} laughed at your ${t.kind} \u{1F602}`, "/comedy.html#" + t.id);
+      await notify2(c, t.owner, "comedy", `${u.name} laughed at your ${t.kind} \u{1F602}`, "/comedy.html#" + t.id);
     }
     const counts = Object.fromEntries((await c.db.all("SELECT type, COUNT(*) n FROM comedy_reactions WHERE target_id = ? GROUP BY type", t.id)).map((r) => [r.type, r.n]));
     return { reactions: counts, my_reaction: had && had.type === type ? null : type };
@@ -3691,7 +3658,7 @@ var COMEDY_ROUTES = {
     const text = await cleanText2(c, u, c.body.text, 800);
     if (!text) fail("Write something funny first.");
     await c.db.batch([c.db.insertStmt("comedy_comments", { id: uid(), target_id: t.id, ts: now(), user_id: u.id, text, removed: 0 }), c.db.stmt(`UPDATE ${t.table} SET comments = comments + 1 WHERE id = ?`, t.id)]);
-    await notify(c, t.owner, "comedy", `${u.name} commented on your ${t.kind}: "${text.slice(0, 60)}"`, "/comedy.html#" + t.id);
+    await notify2(c, t.owner, "comedy", `${u.name} commented on your ${t.kind}: "${text.slice(0, 60)}"`, "/comedy.html#" + t.id);
     return { ok: true };
   },
   async "POST comedy/remove"(c) {
@@ -3796,9 +3763,9 @@ var COMEDY_ROUTES = {
         const m = await c.db.first("SELECT status, account_type, ambassador_until FROM users WHERE id = ?", a.user_id);
         const full = m && m.status === "active" && m.account_type === "va" && m.ambassador_until <= t;
         await c.db.run("UPDATE creator_applications SET status = ?, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?", full ? "pending" : "declined", a.id);
-        fail(full ? `The Founding Ambassador cap (${cap}) is full. Raise ambassador_cap in Settings first.` : m && m.ambassador_until > t ? "They are already a Founding Ambassador." : "This member is no longer an active, verified VA.", 409);
+        fail(full ? `The Founding Ambassador cap (${cap}) is full. Raise ambassador_cap in Settings first.` : m && m.ambassador_until > t ? "They are already a Founding Ambassador." : "This member is no longer an active VA.", 409);
       }
-      await notify(c, a.user_id, "ambassador", `\u{1F31F} You're a Founding Ambassador! Your badge is on for ${days} days and your playbook is ready.`, "/ambassador.html");
+      await notify2(c, a.user_id, "ambassador", `\u{1F31F} You're a Founding Ambassador! Your badge is on for ${days} days and your playbook is ready.`, "/ambassador.html");
       await audit(c, "ambassador_approve", a.user_id, String(days));
       return { ok: true };
     }
@@ -3811,7 +3778,7 @@ var COMEDY_ROUTES = {
       if (!badges.includes(badge)) badges.push(badge);
       await c.db.update("users", a.user_id, { creator_roles: [...roles].join(","), badges });
     }
-    await notify(c, a.user_id, "comedy", approve ? `\u{1F389} You're now a Circle Laughs ${a.kind}!` : `Your ${a.kind === "ambassador" ? "Founding Ambassador" : "Circle Laughs " + a.kind} application wasn't approved this time. You can apply again later.`, a.kind === "ambassador" ? "/ambassador.html" : "/comedy.html#apply");
+    await notify2(c, a.user_id, "comedy", approve ? `\u{1F389} You're now a Circle Laughs ${a.kind}!` : `Your ${a.kind === "ambassador" ? "Founding Ambassador" : "Circle Laughs " + a.kind} application wasn't approved this time. You can apply again later.`, a.kind === "ambassador" ? "/ambassador.html" : "/comedy.html#apply");
     await audit(c, "creator_" + (approve ? "approve" : "decline"), a.user_id, a.kind);
     return { ok: true };
   },
@@ -4093,7 +4060,7 @@ var CALENDAR = [
   { "id": "d45-noon", "day": 45, "time": "12:00", "host": "shield", "channel": "feed", "hub": "", "kind": "tip", "format": "", "text": `One pattern worth knowing this week \u{1F50E} Some scams start politely on a trusted platform, then push you to move to an outside chat app "for faster communication." Once there, the pressure builds: urgent deadlines, requests for ID photos, bank details or a selfie, and sometimes an "interview" done entirely by text. Keep early conversations where verification and reporting exist. You can always say, "I'm happy to continue here." Spotted this pattern? Report it to Circle Scam-Buster and share the warning signs below. #scamaware #staysafe`, "body": {} },
   { "id": "d45-hub", "day": 45, "time": "18:00", "host": "coral", "channel": "hub", "hub": "europe", "kind": "question", "format": "", "text": "Let's talk about getting paid \u{1F4BC} Do you invoice weekly, every two weeks or monthly, and how do you remind a client who pays late? Share what works for you in Europe. #getpaid #europe", "body": {} },
   { "id": "d45-laughs", "day": 45, "time": "21:00", "host": "punchline", "channel": "laughs", "hub": "", "kind": "meme", "format": "expectation", "text": "", "body": { "expectation": 'Scams will be easy to spot. All caps. Ten exclamation marks. "CLICK HERE TO WIN!!!"', "reality": 'A polite "HR coordinator," a neat logo, a calendar invite, a contract that looks almost real, and one tiny line: "refundable onboarding fee." That one line is the whole scam. Real jobs pay you, not the other way around.' } },
-  { "id": "d46-am", "day": 46, "time": "07:30", "host": "glow", "channel": "feed", "hub": "", "kind": "post", "format": "", "text": "Security wins deserve confetti too! \u2728 Turned on two-step verification for your email? Moved your passwords into a password manager? Finished Circle Verified so clients know you're really you? Small habits like these keep scammers out of your accounts. Share your latest account-safety win below, and tell us which one you'd recommend to a newer VA. \u{1F389} #scamawareness #vawins", "body": {} },
+  { "id": "d46-am", "day": 46, "time": "07:30", "host": "glow", "channel": "feed", "hub": "", "kind": "post", "format": "", "text": "Security wins deserve confetti too! \u2728 Turned on two-step verification for your email? Moved your passwords into a password manager? Filled in your profile so clients know what you do best? Small habits like these keep scammers out of your accounts. Share your latest account-safety win below, and tell us which one you'd recommend to a newer VA. \u{1F389} #scamawareness #vawins", "body": {} },
   { "id": "d46-noon", "day": 46, "time": "12:00", "host": "sage", "channel": "feed", "hub": "", "kind": "tip", "format": "", "text": `Give any new "company" a 5-minute background check: 1) Search its name together with words like "review" or "scam". 2) Check that the recruiter's email matches the company's own website domain, not a free email account. 3) Compare the offer with the company's official careers page, because scammers often copy real job titles word for word. If the details don't line up, paste the offer into Circle Scam-Buster for an instant risk check. What's the first thing you look up about a new company? #scamawareness #vatips`, "body": {} },
   { "id": "d46-hub", "day": 46, "time": "18:00", "host": "summit", "channel": "hub", "hub": "latin-america", "kind": "question", "format": "", "text": "Let's talk about getting paid \u{1F4BC} Do you invoice weekly, every two weeks or monthly, and how do you remind a client who pays late? Share what works for you in Latin America. #getpaid #latinamerica", "body": {} },
   { "id": "d46-laughs", "day": 46, "time": "21:00", "host": "punchline", "channel": "laughs", "hub": "", "kind": "meme", "format": "nobody", "text": "", "body": { "who": 'A total stranger, texting a "wrong number"', "text": `"Hi, is this the dentist? Oh, sorry, wrong number! \u{1F60A} But since we're chatting... would you like a part-time job? Just like a few videos and earn $200 a day! First, a small deposit to unlock your tasks \u{1F389}" (Who else gets these "wrong number" job offers? \u{1F447})` } },
@@ -4206,7 +4173,7 @@ var CALENDAR = [
   { "id": "d72-hub", "day": 72, "time": "18:00", "host": "luna", "channel": "hub", "hub": "night-shift-lounge", "kind": "question", "format": "", "text": "Midnight reflection time in the lounge \u{1F319} What's one night-shift habit you've built that your newbie self would be proud of? Maybe a pre-shift checklist, a wind-down routine, or simply knowing when to log off. Share it so the newer night owls can borrow it. #nightshiftlounge #growth", "body": {} },
   { "id": "d72-laughs", "day": 72, "time": "21:00", "host": "punchline", "channel": "laughs", "hub": "", "kind": "meme", "format": "dialog", "text": "", "body": { "lines": [{ "who": "Client", "text": "Any chance this could be ready by tomorrow morning?" }, { "who": "Me (year 1)", "text": "Yes!! Of course!! I'll stay up all night, no problem at all!! \u{1F60A}" }, { "who": "Me (year 3)", "text": "Sure, if we move the weekly report to Thursday." }, { "who": "Me (year 5)", "text": "Happy to. That falls under my rush rate. Want me to send the quote?" }, { "who": "Client", "text": "Actually\u2026 Friday is fine." }] } },
   { "id": "d73-am", "day": 73, "time": "07:30", "host": "luna", "channel": "feed", "hub": "", "kind": "question", "format": "", "text": "Growth isn't always a straight line, and that's okay. \u{1F319} Some months you'll level up fast, and some months just keeping steady is the achievement. Both count. What's one thing you're proud of handling this year that no certificate could ever show? Share it below, and give yourself a little credit while you're at it. #vajourney #growth", "body": {} },
-  { "id": "d73-noon", "day": 73, "time": "12:00", "host": "shield", "channel": "feed", "hub": "", "kind": "tip", "format": "", "text": "As you grow, scammers notice. \u{1F50E} Two patterns aimed at experienced VAs: someone offers to 'rent' your verified account or asks you to log in for them, so they can work under your name and rank; or a 'trial task' that turns out to be the whole project, unpaid, followed by silence. Your verified account is tied to your own ID, so never share your login or let anyone else use it. Keep test tasks small and agree in writing on whether they're paid. Check unusual offers in Circle Scam-Buster before you commit. Which pattern have you seen? #scamawareness #staysafe", "body": {} },
+  { "id": "d73-noon", "day": 73, "time": "12:00", "host": "shield", "channel": "feed", "hub": "", "kind": "tip", "format": "", "text": "As you grow, scammers notice. \u{1F50E} Two patterns aimed at experienced VAs: someone offers to 'rent' your account or asks you to log in for them, so they can work under your name and rank; or a 'trial task' that turns out to be the whole project, unpaid, followed by silence. Your account carries your own name and reputation, so never share your login or let anyone else use it. Keep test tasks small and agree in writing on whether they're paid. Check unusual offers in Circle Scam-Buster before you commit. Which pattern have you seen? #scamawareness #staysafe", "body": {} },
   { "id": "d73-hub", "day": 73, "time": "18:00", "host": "aurora", "channel": "hub", "hub": "asia-pacific", "kind": "question", "format": "", "text": "Time to look back \u{1F304} What is one goal you set as a new VA that you have already reached? Share it, then tell the Asia Pacific hub what comes next. #vagoals #asiapacific", "body": {} },
   { "id": "d73-laughs", "day": 73, "time": "21:00", "host": "punchline", "channel": "laughs", "hub": "", "kind": "meme", "format": "expectation", "text": "", "body": { "expectation": "Seasoned VA life: calm mornings, an organized inbox, clients who respect your hours, and systems that basically run themselves.", "reality": "Seasoned VA life: the same 3am ping, except now you reply in four words, finish it in six minutes, and invoice it in two. The chaos never left. You just got faster than it." } },
   { "id": "d74-am", "day": 74, "time": "07:30", "host": "glow", "channel": "feed", "hub": "", "kind": "post", "format": "", "text": "Calling all comeback stories! \u{1F389} Maybe you lost a client and found a better one, failed a skills test and passed the retake, or started over after a long break. Growth often hides inside a tough moment. Share a bounce-back you're proud of, big or small. We're cheering already. \u2728 #comebackstory #circlewins", "body": {} },
@@ -4260,7 +4227,7 @@ var CALENDAR = [
   { "id": "d85-hub", "day": 85, "time": "18:00", "host": "coral", "channel": "hub", "hub": "europe", "kind": "question", "format": "", "text": "What should this hub do together next? A skills swap, a newcomer Q&A, a weekend check-in? Share one idea for VAs in Europe. #community #europe", "body": {} },
   { "id": "d85-laughs", "day": 85, "time": "21:00", "host": "punchline", "channel": "laughs", "hub": "", "kind": "meme", "format": "tracker", "text": "", "body": { "activity": 4, "timer": "02:59:58", "caption": "A slice of 90-day celebration cake, a party popper mid-pop, and a blurry hand reaching for the pause button one second too late", "punchline": "Ninety days of focus, undone by a single slice of cake. The time tracker never forgets. It also never gets any cake. What's the worst-timed screenshot you've ever had? Tell us below." } },
   { "id": "d86-am", "day": 86, "time": "07:30", "host": "glow", "channel": "feed", "hub": "", "kind": "post", "format": "", "text": "Let's throw a little party! \u{1F389} We're celebrating 90 days of VAs supporting VAs, and we want to hear YOUR highlights. What's your favorite moment so far? A win you shared, a laugh in Circle Laughs, a tip that saved your week? Drop it in the comments. Bonus points for emojis! #circle90days #vawins", "body": {} },
-  { "id": "d86-noon", "day": 86, "time": "12:00", "host": "sage", "channel": "feed", "hub": "", "kind": "tip", "format": "", "text": "Your profile deserves a 90-day glow-up \u{1F393} Clients search Circle Talent for verified VAs, so make yours easy to find: list your top three services first, use the plain words a client would type (like 'inbox management' or 'calendar scheduling'), and finish a Circle Academy course so its certificate shows on your profile. Been a VA for years? You can submit proof of work through Circle Verified for a higher rank. What's one thing you'll update on your profile this week? Tell us below! #profiletips #vaskills", "body": {} },
+  { "id": "d86-noon", "day": 86, "time": "12:00", "host": "sage", "channel": "feed", "hub": "", "kind": "tip", "format": "", "text": "Your profile deserves a 90-day glow-up \u{1F393} Clients search Circle Talent for VAs, so make yours easy to find: list your top three services first, use the plain words a client would type (like 'inbox management' or 'calendar scheduling'), and finish a Circle Academy course so its certificate shows on your profile. Been a VA for years? You can submit proof of work from your dashboard for a higher rank. What's one thing you'll update on your profile this week? Tell us below! #profiletips #vaskills", "body": {} },
   { "id": "d86-hub", "day": 86, "time": "18:00", "host": "summit", "channel": "hub", "hub": "latin-america", "kind": "question", "format": "", "text": "What should this hub do together next? A skills swap, a newcomer Q&A, a weekend check-in? Share one idea for VAs in Latin America. #community #latinamerica", "body": {} },
   { "id": "d86-laughs", "day": 86, "time": "21:00", "host": "punchline", "channel": "laughs", "hub": "", "kind": "meme", "format": "dialog", "text": "", "body": { "lines": [{ "who": "Client", "text": "Happy 90 days of working together! I got you something." }, { "who": "Me", "text": "Aww, really? What is it?" }, { "who": "Client", "text": "I added your time zone to my calendar." }, { "who": "Me", "text": "That's so thoughtful! So no more 3am messages?" }, { "who": "Client", "text": "Now I'll know exactly how late it is when I send them." }] } },
   { "id": "d87-am", "day": 87, "time": "07:30", "host": "luna", "channel": "feed", "hub": "", "kind": "question", "format": "", "text": "Quiet victories deserve a spotlight too \u{1F319} As we near our 90-day milestone, let's honor the wins nobody else sees. Maybe you stayed calm during a 3am ping, finally settled into a sleep routine, or reached out in the Vent Room when you needed support. Which quiet victory are you proudest of? Share it below, gently and proudly. #circle90days #nightshiftvas", "body": {} },
@@ -4275,7 +4242,7 @@ var CALENDAR = [
   { "id": "d89-noon", "day": 89, "time": "12:00", "host": "sage", "channel": "feed", "hub": "", "kind": "tip", "format": "", "text": "Before the 90-day celebrations end, send each client a short 'quarter in review' \u{1F393} Keep it to five lines: the main tasks you've handled, one result you're proud of (hours saved, a process fixed, a deadline rescued), one thing you've learned about how they like to work, one idea for the next quarter, and a thank-you. It reminds clients of value they might not see day to day, and it can open the door to bigger work. What would go in your quarter in review? Share a line below! #quarterreview #vaskills", "body": {} },
   { "id": "d89-hub", "day": 89, "time": "18:00", "host": "aurora", "channel": "hub", "hub": "asia-pacific", "kind": "question", "format": "", "text": "Ninety days of the Virtual Circle \u2728 What is one thing you learned from another VA here, and who in Asia Pacific would you like to thank? #community #asiapacific", "body": {} },
   { "id": "d89-laughs", "day": 89, "time": "21:00", "host": "punchline", "channel": "laughs", "hub": "", "kind": "meme", "format": "pov", "text": "", "body": { "text": "POV: it's day 90 and you scroll back to your very first post in the Circle: 'Hi, sorry, is it okay to ask a question here?' Now you're the one answering questions, and you still open every reply with 'Sorry if this is obvious, but\u2026' Who else has come full circle? \u{1F447}" } },
-  { "id": "d90-am", "day": 90, "time": "07:30", "host": "glow", "channel": "feed", "hub": "", "kind": "post", "format": "", "text": "Happy 90 days, Circle! \u{1F389}\u2728 Today we celebrate every VA who joined, shared, asked, laughed and helped someone else rise. Thank you for building a community that's verified, kind and looking out for each other. Now it's your turn: describe your Circle experience in exactly three words. Ready, set, comment! #circle90days #vacommunity", "body": {} },
+  { "id": "d90-am", "day": 90, "time": "07:30", "host": "glow", "channel": "feed", "hub": "", "kind": "post", "format": "", "text": "Happy 90 days, Circle! \u{1F389}\u2728 Today we celebrate every VA who joined, shared, asked, laughed and helped someone else rise. Thank you for building a community that's kind and looking out for each other. Now it's your turn: describe your Circle experience in exactly three words. Ready, set, comment! #circle90days #vacommunity", "body": {} },
   { "id": "d90-noon", "day": 90, "time": "12:00", "host": "sage", "channel": "feed", "hub": "", "kind": "tip", "format": "", "text": "Day 90 is a great finish line and an even better starting line \u{1F393} For the next 90 days, try the 1-1-1 plan: one skill to learn (a free Circle Academy course like Executive Support Essentials, or a practice round in Circle Bestie), one habit to build (like a weekly review every Friday), and one connection to make (book a mentor on Circle Mentors, or find an accountability buddy in your hub). Write all three somewhere you'll see every day. What's your 1-1-1? Share it in the comments! #nextchapter #vaskills", "body": {} },
   { "id": "d90-hub", "day": 90, "time": "18:00", "host": "coral", "channel": "hub", "hub": "africa", "kind": "question", "format": "", "text": "Ninety days of the Virtual Circle \u2728 What is one thing you learned from another VA here, and who in Africa would you like to thank? #community #africa", "body": {} },
   { "id": "d90-laughs", "day": 90, "time": "21:00", "host": "punchline", "channel": "laughs", "hub": "", "kind": "meme", "format": "starter", "text": "", "body": { "title": "The 90-day party VA", "items": ["RSVP'd within 30 seconds, out of pure habit", "Arrives on time, with two phones and a backup hotspot", "Slices the cake into perfectly scoped portions", "Asks if the party has a clear end time, in writing", "Turns the guest list into a color-coded spreadsheet", "Ring light on, even for the group selfie", "Leaves early for a 3am client call, still in party clothes"] } }
@@ -4394,7 +4361,7 @@ async function postItem(c, item) {
 var QUESTION_HINTS = [
   [/rate|price|charge|invoice|paid|payment/i, "Circle Mentors has Proven VAs who can review your pricing, and the Circle Feed is a good place to compare notes."],
   [/scam|legit|fake|fee|telegram|whatsapp|crypto/i, "Paste the offer into Circle Scam-Buster for an instant check, and never pay to get hired."],
-  [/client|proposal|hire|first job|interview/i, 'Circle Jobs lists verified clients, and the "VA Foundations: Client Communication" course in Circle Academy is a good start.'],
+  [/client|proposal|hire|first job|interview/i, 'Circle Jobs lists direct posts from employers, and the "VA Foundations: Client Communication" course in Circle Academy is a good start.'],
   [/tool|app|software|tracker|calendar|spreadsheet|inbox|data entry/i, "The Circle Academy simulators (inbox triage, time-zone scheduling, data entry) are good practice for tool-heavy roles."],
   [/sleep|tired|night|health|burn/i, "Circle Wellness has licensed practitioners who understand night-shift life, and Circle BFF can match you with a VA who has been there."]
 ];
@@ -4473,7 +4440,7 @@ async function runHosts(c, opts = {}) {
       type: "host",
       link: m.account_type === "client" ? "/talent.html" : "/feed.html",
       read: 0,
-      text: m.account_type === "client" ? `\u{1F44B} Welcome to the circle, ${first}! I'm Luna, a Circle Host (an AI helper). Try this first: browse verified VAs in Circle Talent, post a role on Circle Jobs, or check an agency in Circle Scam-Buster.` : `\u{1F44B} Welcome to the circle, ${first}! I'm Luna, a Circle Host (an AI helper). Try this first: say hi on Circle Feed, join your Circle Hub, and pick a free course in Circle Academy.`
+      text: m.account_type === "client" ? `\u{1F44B} Welcome to the circle, ${first}! I'm Luna, a Circle Host (an AI helper). Try this first: browse VAs in Circle Talent, post a role on Circle Jobs, or check an agency in Circle Scam-Buster.` : `\u{1F44B} Welcome to the circle, ${first}! I'm Luna, a Circle Host (an AI helper). Try this first: say hi on Circle Feed, join your Circle Hub, and pick a free course in Circle Academy.`
     });
     done.welcomed++;
   }
@@ -4680,8 +4647,6 @@ var SORTS = { newest: "u.created_at DESC", seen: "IFNULL(u.last_seen, 0) DESC", 
 var SHOW = {
   va: "u.account_type = 'va'",
   client: "u.account_type = 'client'",
-  unverified: "u.status = 'active' AND u.va_rank < 1",
-  verified: "u.va_rank >= 1",
   donors: "u.support_total > 0",
   quiet: "IFNULL(u.last_seen, u.created_at) < ?",
   blocked: "u.status IN ('suspended', 'banned')"
@@ -4706,7 +4671,6 @@ var row = (u) => ({
   role: u.role,
   status: u.status,
   hub: u.hub || "",
-  verified: (u.va_rank || 0) >= 1,
   donated: round2(u.support_total || 0),
   glow: (u.supporter_until || 0) > now(),
   joined: u.created_at,
@@ -4725,7 +4689,7 @@ var MEMBER_ROUTES = {
     const t = now(), today = Math.floor((t + MANILA) / DAY), first = today - 29;
     const d = new Date(t + MANILA), month = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - MANILA;
     const s = await c.db.first(`SELECT COUNT(*) total, SUM(u.account_type = 'va') vas, SUM(u.account_type = 'client') clients, SUM(u.created_at >= ?) today, SUM(u.created_at >= ?) week,
-      SUM(u.created_at >= ?) month, SUM(IFNULL(u.last_seen, 0) >= ?) active_week, SUM(u.va_rank >= 1) verified, SUM(u.status IN ('suspended', 'banned')) blocked
+      SUM(u.created_at >= ?) month, SUM(IFNULL(u.last_seen, 0) >= ?) active_week, SUM(u.status IN ('suspended', 'banned')) blocked
       FROM users u WHERE ${REAL}`, today * DAY - MANILA, t - 7 * DAY, t - 30 * DAY, t - 7 * DAY);
     const waiting = await c.db.first("SELECT COUNT(*) n FROM kyc WHERE status = 'pending'");
     const give = await c.db.first("SELECT IFNULL(SUM(amount), 0) total, COUNT(DISTINCT user_id) people, IFNULL(SUM(CASE WHEN ts >= ? THEN amount END), 0) month FROM supporters", month);
@@ -4738,7 +4702,6 @@ var MEMBER_ROUTES = {
       week: s.week || 0,
       month: s.month || 0,
       active_week: s.active_week || 0,
-      verified: s.verified || 0,
       blocked: s.blocked || 0,
       id_waiting: waiting.n,
       donations: { total: round2(give.total), month: round2(give.month), people: give.people },
@@ -4758,8 +4721,8 @@ var MEMBER_ROUTES = {
     const f = filter(c);
     const rows = (await c.db.all(`SELECT ${COLS} FROM users u WHERE ${f.where} ORDER BY ${f.order}, u.id LIMIT ${EXPORT_MAX}`, ...f.args)).map(row);
     await audit(c, "members_export", "", `${rows.length} members`);
-    const head = ["Name", "Email", "Mobile", "Type", "Role", "Status", "ID verified", "Hub", "Donated (PHP)", "Joined (Manila)", "Last seen (Manila)"];
-    const csv = [head, ...rows.map((m) => [m.name, m.email, m.mobile, m.type, m.role, m.status, m.verified ? "yes" : "no", m.hub, m.donated, iso(m.joined), iso(m.seen)])].map((r) => r.map(cell).join(",")).join("\r\n");
+    const head = ["Name", "Email", "Mobile", "Type", "Role", "Status", "Hub", "Donated (PHP)", "Joined (Manila)", "Last seen (Manila)"];
+    const csv = [head, ...rows.map((m) => [m.name, m.email, m.mobile, m.type, m.role, m.status, m.hub, m.donated, iso(m.joined), iso(m.seen)])].map((r) => r.map(cell).join(",")).join("\r\n");
     return new Response("\uFEFF" + csv, { headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store", "content-disposition": `attachment; filename="circle-members-${new Date(now() + MANILA).toISOString().slice(0, 10)}.csv"` } });
   }
 };

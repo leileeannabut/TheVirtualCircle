@@ -223,7 +223,7 @@ export const COMEDY_ROUTES = {
         const full = m && m.status === 'active' && m.account_type === 'va' && m.ambassador_until <= t;
         await c.db.run('UPDATE creator_applications SET status = ?, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?', full ? 'pending' : 'declined', a.id);
         fail(full ? `The Founding Ambassador cap (${cap}) is full. Raise ambassador_cap in Settings first.`
-          : m && m.ambassador_until > t ? 'They are already a Founding Ambassador.' : 'This member is no longer an active, verified VA.', 409);
+          : m && m.ambassador_until > t ? 'They are already a Founding Ambassador.' : 'This member is no longer an active VA.', 409);
       }
       await notify(c, a.user_id, 'ambassador', `🌟 You're a Founding Ambassador! Your badge is on for ${days} days and your playbook is ready.`, '/ambassador.html');
       await audit(c, 'ambassador_approve', a.user_id, String(days));

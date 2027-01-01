@@ -1,6 +1,6 @@
 // Database schema, applied automatically on first request (Pages has no migration step).
 // Bump SCHEMA_VERSION and append to MIGRATIONS for future changes.
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 export const MIGRATIONS = {
   1: [
       "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
@@ -187,5 +187,22 @@ export const MIGRATIONS = {
     "ALTER TABLE donation_reports ADD COLUMN currency TEXT NOT NULL DEFAULT 'PHP'",
     "CREATE TABLE push_subs (endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL, ts INTEGER NOT NULL)",
     "INSERT INTO config (key, value, note) VALUES ('wise_name', '', 'System: donation account'), ('wise_link', '', 'System: donation account'), ('push_keys', '', 'System: alert signing key')",
+  ],
+  14: [ // no ID check: everyone is a full member. Suspended and banned accounts stay that way; higher ranks are kept.
+    "UPDATE users SET va_rank = 1 WHERE va_rank < 1 AND account_type <> 'host'",
+    "UPDATE users SET status = 'active' WHERE status IN ('pending_otp', 'pending_kyc', 'kyc_review')",
+    // Founders Cohort slots for the earliest VAs, numbered by join date after any slot already given
+    `CREATE TABLE founder_fill AS SELECT u.id, u.tier, ROW_NUMBER() OVER (PARTITION BY u.tier ORDER BY u.created_at, u.id) rn FROM users u
+      WHERE u.account_type = 'va' AND u.role = 'va' AND u.status = 'active' AND u.founder_slot IS NULL AND u.tier IN ('newbie', 'seasoned')`,
+    `CREATE TABLE founder_base AS SELECT t.tier, (SELECT COUNT(*) FROM users f WHERE f.tier = t.tier AND f.founder_slot IS NOT NULL) used,
+      (SELECT IFNULL(MAX(CAST(substr(f.founder_slot, instr(f.founder_slot, '-') + 1) AS INTEGER)), 0) FROM users f WHERE f.tier = t.tier AND f.founder_slot IS NOT NULL) top,
+      IFNULL((SELECT CAST(value AS INTEGER) FROM config WHERE key = 'founders_' || t.tier || '_cap'), 0) cap FROM (SELECT 'newbie' tier UNION ALL SELECT 'seasoned') t`,
+    `UPDATE OR IGNORE users SET founder_slot = (SELECT x.tier || '-' || (b.top + x.rn) FROM founder_fill x JOIN founder_base b ON b.tier = x.tier WHERE x.id = users.id)
+      WHERE id IN (SELECT x.id FROM founder_fill x JOIN founder_base b ON b.tier = x.tier WHERE b.used + x.rn <= b.cap)`,
+    "DROP TABLE founder_fill",
+    "DROP TABLE founder_base",
+    "UPDATE users SET badges = json_insert(badges, '$[#]', 'Founding Member') WHERE founder_slot IS NOT NULL AND json_valid(badges) AND instr(badges, 'Founding Member') = 0",
+    "UPDATE config SET value = json_set(value, '$.0', 'Circle VA', '$.1', 'Circle VA'), note = 'Ranks shown on profiles' WHERE key = 'rank_names' AND json_valid(value)",
+    "DELETE FROM config WHERE key = 'kyc_unverified_daily'",
   ],
 };

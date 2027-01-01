@@ -104,7 +104,7 @@ async function postItem(c, item) {
 const QUESTION_HINTS = [
   [/rate|price|charge|invoice|paid|payment/i, 'Circle Mentors has Proven VAs who can review your pricing, and the Circle Feed is a good place to compare notes.'],
   [/scam|legit|fake|fee|telegram|whatsapp|crypto/i, 'Paste the offer into Circle Scam-Buster for an instant check, and never pay to get hired.'],
-  [/client|proposal|hire|first job|interview/i, 'Circle Jobs lists verified clients, and the "VA Foundations: Client Communication" course in Circle Academy is a good start.'],
+  [/client|proposal|hire|first job|interview/i, 'Circle Jobs lists direct posts from employers, and the "VA Foundations: Client Communication" course in Circle Academy is a good start.'],
   [/tool|app|software|tracker|calendar|spreadsheet|inbox|data entry/i, 'The Circle Academy simulators (inbox triage, time-zone scheduling, data entry) are good practice for tool-heavy roles.'],
   [/sleep|tired|night|health|burn/i, 'Circle Wellness has licensed practitioners who understand night-shift life, and Circle BFF can match you with a VA who has been there.'],
 ];
@@ -164,7 +164,7 @@ export async function runHosts(c, opts = {}) {
       }
     }
   }
-  // 2) Private welcome for newly verified members (a notification, never a public post naming them). Staff get none.
+  // 2) Private welcome for new members (a notification, never a public post naming them). Staff get none.
   const fresh = await c.db.all(`SELECT id, name, account_type, role FROM users u WHERE status = 'active' AND account_type <> 'host' AND created_at > ?
     AND NOT EXISTS (SELECT 1 FROM host_activity a WHERE a.action = 'welcome' AND a.target = u.id) ORDER BY created_at LIMIT 20`, now() - 14 * 864e5);
   for (const m of fresh) {
@@ -173,7 +173,7 @@ export async function runHosts(c, opts = {}) {
     const first = m.name.split(' ')[0];
     await c.db.insert('notifications', { ts: now(), user_id: m.id, type: 'host', link: m.account_type === 'client' ? '/talent.html' : '/feed.html', read: 0,
       text: m.account_type === 'client'
-        ? `👋 Welcome to the circle, ${first}! I'm Luna, a Circle Host (an AI helper). Try this first: browse verified VAs in Circle Talent, post a role on Circle Jobs, or check an agency in Circle Scam-Buster.`
+        ? `👋 Welcome to the circle, ${first}! I'm Luna, a Circle Host (an AI helper). Try this first: browse VAs in Circle Talent, post a role on Circle Jobs, or check an agency in Circle Scam-Buster.`
         : `👋 Welcome to the circle, ${first}! I'm Luna, a Circle Host (an AI helper). Try this first: say hi on Circle Feed, join your Circle Hub, and pick a free course in Circle Academy.` });
     done.welcomed++;
   }

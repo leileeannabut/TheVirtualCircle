@@ -16,7 +16,7 @@ export function can(c, u, priv) {
 }
 function needPriv(c, priv, msg) {
   const u = needActive(c);
-  if (!can(c, u, priv)) fail(msg || 'Your verification rank does not include this yet. Raise your rank from your dashboard.', 403);
+  if (!can(c, u, priv)) fail(msg || 'Your rank does not include this yet. Raise your rank from your dashboard.', 403);
   return u;
 }
 export async function notify(c, userId, type, text, link = '') {
@@ -25,8 +25,8 @@ export async function notify(c, userId, type, text, link = '') {
 }
 const authorSql = 'u.id AS author_id, u.name AS author_name, u.va_rank AS author_rank, u.account_type AS author_type, u.role AS author_role, u.supporter_until AS author_supporter_until, u.ambassador_until AS author_ambassador_until, u.pro_until AS author_pro_until, u.hub AS author_hub, u.headline AS author_headline';
 const author = (r, c) => ({ id: r.author_id, name: r.author_name, rank: r.author_rank || 0, rank_name: rankName(c, r.author_rank, r.author_type, r.author_role), pro: (r.author_pro_until || 0) > now(), supporter: (r.author_supporter_until || 0) > now(), ambassador: (r.author_ambassador_until || 0) > now(), host: r.author_type === 'host', hub: r.author_hub, headline: r.author_headline });
-// Label shown next to a name: staff → Circle Team, clients → Verified Client, VAs → their verification rank.
-export const rankName = (c, r, type, role) => (role === 'host' || type === 'host') ? 'Circle Host · AI' : STAFF.includes(role) ? 'Circle Team' : type === 'client' ? ((r || 0) >= 1 ? 'Verified Client' : 'Client')
+// Label shown next to a name: staff → Circle Team, clients → Employer, VAs → their rank.
+export const rankName = (c, r, type, role) => (role === 'host' || type === 'host') ? 'Circle Host · AI' : STAFF.includes(role) ? 'Circle Team' : type === 'client' ? 'Employer'
   : cfgJson(c, 'rank_names', {})[String(r || 0)] || 'Member';
 
 // Who may DM whom: accepted connection, active BFF match, client unlock, job application, or the "dm_anyone" rank privilege.
@@ -423,7 +423,7 @@ export const SOCIAL_ROUTES = {
     if (!cfgNum(c, 'job_post_fee_php')) await rate(c, 'freejob:' + u.id, 10, 86400);
     const id = uid();
     await c.db.insert('jobs', { id, source_id: 'direct', source_url: '', title, company: clean(b.company, 120), location: clean(b.location, 120) || 'Remote', rate: clean(b.rate, 80),
-      tags: clean(b.tags, 300), posted_at: new Date().toISOString().slice(0, 10), ingested_at: now(), safety_rating: 'safe', safety_flags: '[]', hash: 'direct:' + id,
+      tags: clean(b.tags, 300), posted_at: new Date().toISOString().slice(0, 10), ingested_at: now(), safety_rating: scan.rating, safety_flags: scan.flags, hash: 'direct:' + id,
       posted_by: u.id, status: 'pending_payment', description });
     return checkout(c, { ref_type: 'job_post', ref_id: id, amount: cfgNum(c, 'job_post_fee_php'), description: 'Job post (30 days): ' + title, back: '/jobs.html' });
   },

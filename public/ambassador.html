@@ -29,7 +29,7 @@
     <aside class="stack">
       <div class="card glow"><h3>Perks</h3><ul class="list"><li>🌟 Founding Ambassador badge<span id="days">90 days</span></li>
         <li>Founding leaderboard<span>✓</span></li><li>First invites to new features<span>✓</span></li></ul><p class="faint small" id="spots"></p></div>
-      <div class="card"><h3>Founding leaderboard</h3><p class="muted small">Ranked by invited members who completed verification.</p><div id="board"></div></div>
+      <div class="card"><h3>Founding leaderboard</h3><p class="muted small">Ranked by how many VAs they invited.</p><div id="board"></div></div>
     </aside>
   </div>
 </main>
@@ -43,8 +43,8 @@ async function load() {
   $('#state').innerHTML = b.ambassador
     ? `<div class="eyebrow">You're a Founding Ambassador 🌟</div><h3>Thank you for building the circle</h3><p class="muted small">Your badge runs until ${when(b.until)}.</p>
        <label>Your invite link</label><div class="row"><input id="link" readonly value="${esc(link)}" style="flex:1"><button class="btn quiet sm" id="copy">Copy</button></div>
-       <p class="small" style="margin-top:.8rem">Invited: <b>${b.referrals.total}</b> · Verified: <b class="amber">${b.referrals.active}</b></p>`
-    : !b.eligible ? '<h3>For VAs</h3><p class="muted small">Founding Ambassadors are verified VAs. Clients can help by posting real jobs on Circle Jobs.</p>'
+       <p class="small" style="margin-top:.8rem">Invited: <b>${b.referrals.total}</b> · Joined: <b class="amber">${b.referrals.active}</b></p>`
+    : !b.eligible ? '<h3>For VAs</h3><p class="muted small">Founding Ambassadors are VAs. Clients can help by posting real jobs on Circle Jobs.</p>'
     : b.application && b.application.status === 'pending' ? '<h3>Application received 🙌</h3><p class="muted small">The Circle team will review it soon. You\'ll get a notification.</p>'
     : `<h3>Apply to be a Founding Ambassador</h3>${b.application && b.application.status === 'declined' ? '<p class="notice warn small">Your last application wasn\'t approved. You\'re welcome to try again.</p>' : ''}
        <form id="apf"><label>Why do you want to help grow the circle?</label><textarea name="bio" required style="min-height:90px" placeholder="Your VA journey, who you'd love to bring in, how you'd help them feel at home…"></textarea>

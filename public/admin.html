@@ -254,7 +254,8 @@ $('#users').onchange = async (e) => { const id = e.target.dataset.role; if (!id)
 $('#pracs').onchange = async (e) => { const id = e.target.dataset.prac; if (!id) return; try { await api('admin/practitioners/verify', { body: { id, verified: e.target.checked } }); people(); } catch (err) { fail(err); } };
 
 async function drive() {
-  const d = await api('admin/drive/status').catch(() => null); if (!d) return $('#drive').classList.add('hidden');
+  const d = await api('admin/drive/status').catch(() => null); if (!d || (d.mode === 'none' && !d.configured)) return $('#drive').classList.add('hidden'); // nothing to do here until Google keys are added in Cloudflare
+  $('#drive').classList.remove('hidden');
   const canConnect = ['founder', 'admin_it'].includes(me.role);
   $('#drive').innerHTML = `<div class="card-head"><div><div class="eyebrow">Paperwork storage</div><h3 style="margin:0">${d.mode === 'gdrive' ? 'Google Drive connected' : d.mode === 'r2' ? 'Cloudflare R2' : 'Not connected yet'}</h3></div>
     ${chip(d.mode === 'none' ? 'ID uploads paused' : 'Active', d.mode === 'none' ? 'warn' : 'ok')}</div>

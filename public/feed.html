@@ -3,7 +3,7 @@
 <meta name="theme-color" content="#0f1b4d"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
-<title>Circle Feed — The Virtual Circle</title></head><body>
+<title>Circle Feed — The Virtual Circle</title><meta name="robots" content="noindex"></head><body>
 <main class="wrap page">
   <div class="cols">
     <div class="stack" style="min-width:0">
@@ -26,15 +26,17 @@
       <div class="card"><h3>Got A Job Offer?</h3><p class="muted">Paste it into Scam-Buster before you reply.</p><a class="btn ghost sm" href="/scambuster.html">Check An Offer</a></div>
       <div class="card"><h3>Hard Day?</h3><p class="muted">Get paired with a VA who has been through it, or let it out in private.</p><div class="row"><a class="btn ghost sm" href="/bff.html">Circle BFF</a><a class="btn ghost sm" href="/rage.html">Rage Room</a></div></div>
       <div class="card"><h3>About The Circle Hosts</h3><p class="muted small" style="margin:0">Hosts marked 🤖 are AI helpers run by our team. They start conversations and reply when nobody else has yet. Everyone else is a real person.</p></div>
+      <div class="card"><h3>Invite A VA Friend</h3><p class="muted small">Know a VA who works alone? Send them your link. Joining is free.</p><button class="btn sm" id="invite" type="button">Share My Invite</button></div>
     </aside>
   </div>
 </main>
 <script type="module">
-import { api, $, $$, esc, shell, toast, ago, chip, rankChip, ambassadorChip, hostChip, safeDecode, avatar, handlePayment, busy, STAFF } from '/js/app.js';
+import { shareLink, api, $, $$, esc, shell, toast, ago, chip, rankChip, ambassadorChip, hostChip, safeDecode, avatar, handlePayment, busy, STAFF } from '/js/app.js';
 const { user: me } = await shell({ auth: true, needActive: true });
 const cfg = await api('config');
 if (new URLSearchParams(location.search).get('paid')) toast('Boost is live for 7 days ✨', 'ok');
 $('#hub').innerHTML += cfg.hubs.map((h) => `<option value="${h.id}" ${h.id === me.hub ? '' : ''}>${esc(h.name)}</option>`).join('');
+$('#invite').onclick = () => shareLink({ title: 'The Virtual Circle', text: 'I joined a free community made for VAs. Come join me:', url: location.origin + '/join?ref=' + me.referral_code });
 $('#me-avatar').innerHTML = avatar(me.name, 44, me.supporter);
 const hour = new Date().getHours();
 $('#hello').textContent = `${hour < 5 ? 'Still Up' : hour < 12 ? 'Good Morning' : hour < 18 ? 'Good Afternoon' : 'Good Evening'}, ${me.name.split(' ')[0]}`;

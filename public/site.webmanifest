@@ -1,7 +1,7 @@
 {
   "name": "The Virtual Circle",
   "short_name": "Virtual Circle",
-  "description": "The verified, scam-proof home for virtual assistants.",
+  "description": "The online home for virtual assistants.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#fffcf0",

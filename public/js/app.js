@@ -43,6 +43,12 @@ export const ago = (ts) => { const s = (Date.now() - Number(ts)) / 1000; return 
 export const chip = (text, kind = '') => `<span class="chip ${kind}">${esc(text)}</span>`;
 export const ratingChip = (r) => chip(r === 'danger' ? '⛔ High risk' : r === 'caution' ? '⚠️ Caution' : '✅ Looks safe', r === 'danger' ? 'bad' : r === 'caution' ? 'warn' : 'ok');
 
+// Opens the phone's share menu, or copies the link where there isn't one
+export async function shareLink({ title, text, url }) {
+  try { if (navigator.share) return await navigator.share({ title, text, url }); await navigator.clipboard.writeText(text ? text + ' ' + url : url); toast('Link copied. Paste it anywhere you like.', 'ok'); }
+  catch (e) { if (e.name !== 'AbortError') toast('Copy this link: ' + url); }
+}
+
 export async function fingerprint() {
   const s = [navigator.userAgent, navigator.language, screen.width + 'x' + screen.height, screen.colorDepth,
     Intl.DateTimeFormat().resolvedOptions().timeZone, navigator.hardwareConcurrency, navigator.platform].join('|');
@@ -78,7 +84,7 @@ export const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24"
 // Every feature sits in the side menu for everyone: visitors see a lock on member-only ones and are sent to sign in, then straight back.
 const NAV = [
   ['Community', [['/feed.html', 'Feed', 'feed', 1], ['/hubs.html', 'Hubs', 'hubs', 1], ['/messages.html', 'Chat', 'chat', 1], ['/connections.html', 'Connections', 'people', 1], ['/bff.html', 'Circle BFF', 'heart', 1], ['/comedy.html', 'Laughs', 'laugh', 1], ['/rage.html', 'Rage Room', 'fire', 1]]],
-  ['Learn', [[LMS_URL, 'VA Bootcamp', 'cap'], ['/academy.html', 'Circle Bestie', 'spark', 1], ['/mentor.html', 'Mentors', 'teach', 1]]],
+  ['Learn', [['/guides/', 'Free Guides', 'cap'], [LMS_URL, 'VA Bootcamp', 'cap'], ['/academy.html', 'Circle Bestie', 'spark', 1], ['/mentor.html', 'Mentors', 'teach', 1]]],
   ['Work', [['/jobs.html', 'Jobs', 'bag', 1], [BRIDGEDESK_URL, 'BridgeDesk', 'bridge'], ['/talent.html', 'Talent', 'star', 1], ['/squads.html', 'Squads', 'compass'], ['/studio.html', 'Studio', 'tools'], [GROWTH_URL, 'Growth OS', 'chart'], [LATTIVO_URL, 'Lattivo', 'spark']]],
   ['Care And Safety', [['/scambuster.html', 'Scam-Buster', 'shield'], ['/wellness.html', 'Wellness', 'moon']]],
   ['Support The Circle', [['/pro.html', 'Donate', 'gift'], ['/ambassador.html', 'Ambassadors', 'flag', 1]]],
@@ -90,7 +96,7 @@ const MORE = [
   { href: '/admin.html', label: 'Admin', icon: 'shield', roles: [...STAFF, ...FINANCE] },
 ];
 // Pages without the side menu when signed out: the front door, not the community itself
-const FRONT = /^\/(index|join|setup|connect|privacy|admin-login|404)?$/;
+const FRONT = /^\/(index|join|setup|connect|privacy|admin-login|404|guides\/.*)?$/;
 
 let _me;
 export async function me() {
@@ -146,7 +152,7 @@ export async function shell(opts = {}) {
   const f = document.createElement('footer'); f.className = 'site';
   const out = (h, t) => `<a href="${h}" target="_blank" rel="noopener">${t}</a>`;
   f.innerHTML = `<div class="wrap"><div><b>The Virtual Circle</b>Keep the Virtual Circle Glowing ✨<br>The online home for virtual assistants, in every time zone.</div>
-    <div><b>Community</b><a href="/join.html">Join Free</a><a href="/scambuster.html">Check A Job Offer</a><a href="/pro.html">Donate</a></div>
+    <div><b>Community</b><a href="/join.html">Join Free</a><a href="/scambuster.html">Check A Job Offer</a><a href="/guides/">Free Guides</a><a href="/pro.html">Donate</a></div>
     <div><b>Our Network</b>${out(LMS_URL, 'VA Bootcamp')}${out(BRIDGEDESK_URL, 'BridgeDesk')}${out(GROWTH_URL, 'Growth OS')}${out(LATTIVO_URL, 'Lattivo')}</div>
     <div><b>Help</b><a href="/wellness.html#crisis">Crisis Lines</a><a href="/privacy.html">Privacy</a><a href="/privacy.html#terms">Terms</a><a href="/admin-login.html">Admin Sign-In</a></div></div>`;
   document.body.append(f);

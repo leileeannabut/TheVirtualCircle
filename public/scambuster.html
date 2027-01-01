@@ -3,7 +3,7 @@
 <meta name="theme-color" content="#0f1b4d"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/circle.css">
-<title>Circle Scam-Buster — The Virtual Circle</title></head><body>
+<title>Free Job Scam Checker For Virtual Assistants | The Virtual Circle</title><meta name="description" content="Paste a job offer or message and see its scam warning signs in seconds. Free for virtual assistants and remote workers, with no account needed."><link rel="canonical" href="https://thevirtualcircle.pages.dev/scambuster"><meta property="og:title" content="Free Job Scam Checker For Virtual Assistants"><meta property="og:description" content="Paste a job offer or message and see its scam warning signs in seconds. Free for virtual assistants and remote workers, with no account needed."><meta property="og:url" content="https://thevirtualcircle.pages.dev/scambuster"><meta property="og:type" content="website"><meta property="og:image" content="https://thevirtualcircle.pages.dev/img/og-image.jpg"><meta name="twitter:card" content="summary_large_image"></head><body>
 <main class="wrap page">
   <div class="page-head"><div><div class="eyebrow">Circle Scam-Buster</div><h1 style="font-size:clamp(2rem,4vw,2.8rem)">Check it before you trust it</h1>
     <p class="muted">Paste a job offer, agency pitch or chat message. We scan it instantly for upfront fees, crypto payouts, unrealistic rates and off-platform pressure.</p></div>
@@ -35,7 +35,7 @@
   </div>
 </main>
 <script type="module">
-import { api, $, esc, shell, toast, ratingChip, chip, tabs, say, ago, busy } from '/js/app.js';
+import { shareLink, api, $, esc, shell, toast, ratingChip, chip, tabs, say, ago, busy } from '/js/app.js';
 const { user } = await shell();
 const active = user && user.status === 'active';
 if (!active) $('#share').classList.add('hidden');
@@ -44,7 +44,7 @@ const locked = '<div class="empty" style="grid-column:1/-1">The intel board is f
 const showScan = (s) => { $('#result').innerHTML = `<div class="row between"><div class="eyebrow">Safety rating</div>${ratingChip(s.rating)}</div>
   <div class="score">${s.score}<span class="muted small"> / 100 risk</span></div><div class="meter" style="margin:1rem 0"><i style="width:${s.score}%"></i></div>
   <p>${esc(s.summary)}</p>${s.flags.length ? `<ul>${s.flags.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
-  <p class="faint small">Engine: ${s.engine === 'gemini' ? 'Gemini AI + rules' : 'Rules'}. Legit employers never ask you to pay to work.</p>`; $('#result').classList.remove('hidden'); };
+  <p class="faint small">Engine: ${s.engine === 'gemini' ? 'Gemini AI + rules' : 'Rules'}. Legit employers never ask you to pay to work.</p><div class="row"><button class="btn sm" type="button" id="tell">Share This Free Checker</button>${user ? '' : '<a class="btn ghost sm" href="/join">Join The Circle Free</a>'}</div>`; $('#tell').onclick = () => shareLink({ title: 'Free job scam checker for VAs', text: 'Got a job offer that feels off? Check it here for free:', url: location.origin + '/scambuster' }); $('#result').classList.remove('hidden'); };
 $('#scanf').onsubmit = (e) => { e.preventDefault(); const act = e.submitter.dataset.act; const body = Object.fromEntries(new FormData(e.target));
   busy(e.submitter, async () => { try {
     if (act === 'report') { const r = await api('scam/report', { body }); showScan(r.scan); toast('Shared to the intel board. Thank you for protecting the circle 💛', 'ok'); }

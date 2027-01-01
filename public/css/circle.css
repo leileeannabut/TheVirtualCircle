@@ -125,3 +125,7 @@ main input:not([type=checkbox]):not([type=radio]):focus,main select:focus,main t
 @media print{body{background:#fff}.card{box-shadow:none}}
 /* Phones: the room list keeps its full height above the chat */
 @media(max-width:760px){.chat{height:auto;min-height:0}.chat aside{padding:10px;align-items:center}.chat aside a{flex:none;margin:0}}
+
+/* Guides */
+.guide h1{font-size:clamp(2.3rem,5vw,3.7rem);line-height:1.04;margin:.4rem 0 1.4rem} .guide h2{font-size:clamp(1.5rem,2.6vw,2rem);margin:2.2rem 0 .6rem} .guide p,.guide li{font-size:1.12rem;line-height:1.7} .guide li{margin:.5rem 0}
+.guide blockquote{margin:1rem 0;padding:1rem 1.3rem;border-radius:16px;background:#eef2ff;font-weight:600;font-size:1.06rem;line-height:1.65} .guide-cta{margin:2rem 0} .guide-cta h2{margin-top:0} .guide-card{text-decoration:none} .guide-card h2{font-size:1.45rem;margin:0 0 .5rem}

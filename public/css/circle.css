@@ -78,3 +78,50 @@ body.front main{min-height:0} body.front footer.site{margin-top:0}
 /* Hubs */
 .chat{height:calc(100dvh - var(--bar) - 236px)} .chat aside a{color:var(--text);font-weight:600} .chat aside a.on{background:#fff1c2;color:var(--ink)} .chat aside h4{letter-spacing:0;text-transform:none;font-size:.86rem}
 @media(max-width:760px){.chat aside a{border:1px solid var(--line)}.thread{height:62vh}}
+
+/* ===== The Circle look: near-white page, heavy navy type, glossy cards and gold buttons (started on the Donate page) ===== */
+:root{--r:22px;--soft:#33406f;--hair:#dfe5fb;
+  --gloss:linear-gradient(165deg,#fff 0%,#fff 42%,#eef2ff 100%);--gloss-shadow:inset 0 2px 0 #fff,inset 0 -14px 30px -22px rgba(37,69,211,.28),0 0 0 1px var(--hair),0 22px 44px -30px rgba(15,27,77,.48);
+  --gold:linear-gradient(180deg,#ffe28a 0%,#ffcb3d 48%,#f5b50f 52%,#f9c22c 100%);--gold-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 12px 22px -14px rgba(160,110,0,.8);--muted:#33406f;--faint:#46527f}
+body{background:linear-gradient(180deg,#fff,#f5f7ff) fixed}
+main{color:var(--ink);font-weight:600} main .muted,main .faint{font-weight:600} main small,main .small{font-size:.94rem}
+h1,h2,h3,h4,.display{font-weight:800;color:var(--ink)} h1,h2{letter-spacing:-.025em}
+.page-head h1{font-size:clamp(2.5rem,5.4vw,4.4rem);line-height:1} .page-head p,.hero p.lead{font-size:1.2rem;font-weight:600;color:var(--soft)}
+.hero h1{background:none;-webkit-text-fill-color:currentColor;color:var(--ink);font-size:min(12vw,clamp(2.9rem,7vw,5.6rem));line-height:1} .hero h1 em{font-style:normal;color:var(--blue)}
+.eyebrow{font-weight:800}
+/* Long reading stays a step lighter, so it is easy on the eyes */
+.post-body,.comment p,.bubble p,.slide .body,article.essay,.reading p,.reading li{font-weight:500}
+
+.card,main .card.soft{background:var(--gloss);border-color:#fff;box-shadow:var(--gloss-shadow)}
+.card.glow{border-color:var(--amber)} a.card:hover{border-color:#fff;box-shadow:inset 0 2px 0 #fff,0 0 0 2px #9fb0f5,0 26px 48px -28px rgba(37,69,211,.55)}
+.pcard,.thread{border-color:transparent} .pcard h1{font-weight:800}
+
+.btn{font-weight:800;border-radius:14px} .btn.sm{border-radius:12px;font-size:.92rem}
+.btn:not(.ghost):not(.quiet):not(.ok):not(.danger):not(.line){background:var(--gold);color:var(--ink);box-shadow:var(--gold-shadow)} .btn:not(.ghost):not(.quiet):not(.ok):not(.danger):not(.line):hover{filter:brightness(1.05)}
+.btn.ghost,.btn.quiet{background:linear-gradient(180deg,#fff,#e9eeff);color:var(--ink);border:0;box-shadow:inset 0 1px 0 #fff,0 0 0 1px #c3cef6} .btn.ghost{color:#1f3cc0;box-shadow:inset 0 1px 0 #fff,0 0 0 2px #b4c2f5} .btn.ghost:hover,.btn.quiet:hover{background:linear-gradient(180deg,#fff,#dbe3ff);color:var(--ink);box-shadow:inset 0 1px 0 #fff,0 0 0 2px #8fa3f2}
+.dock .plus span{background:var(--gold);box-shadow:var(--gold-shadow)}
+
+main label{font-weight:700;color:var(--ink);font-size:1rem} main label.inline{font-weight:600}
+main input:not([type=checkbox]):not([type=radio]):not([type=range]),main select,main textarea{background:#fff;color:var(--ink);font-weight:600;border:2px solid #b9c4f0;box-shadow:inset 0 2px 5px -2px rgba(15,27,77,.16)} main input::placeholder,main textarea::placeholder{color:#5f6890;font-weight:500}
+main input:not([type=checkbox]):not([type=radio]):focus,main select:focus,main textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,69,211,.18)}
+
+.tabs{background:#fff;border-color:#fff;box-shadow:0 0 0 1px var(--hair),0 14px 30px -24px rgba(15,27,77,.5)} .tab{font-weight:700;font-size:.98rem} .tab.on,.pick button.on{background:linear-gradient(180deg,#2c4379,#0f1b4d);color:#fff;border-color:#0f1b4d;box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.pick button{font-weight:700;border-color:#b9c4f0} .chip{font-weight:700;font-size:.84rem}
+.stat b,.score,.price,.facts b{font-weight:800;color:var(--ink)} .stat b{font-size:2.7rem} .stat span{font-size:1rem;font-weight:600}
+.meter{height:12px;background:#e6ebff;border:0;box-shadow:inset 0 2px 4px rgba(15,27,77,.15)} .meter i{background:linear-gradient(180deg,#ffe28a,#f5b50f)}
+.table-wrap{background:#fff;border-color:#fff;box-shadow:0 0 0 1px var(--hair),0 22px 44px -34px rgba(15,27,77,.48)} th{font-weight:800;color:var(--ink);background:#eef2ff;font-size:.84rem}
+.list li{font-weight:600} .notice{font-weight:600;font-size:1rem} .empty{font-weight:600;border:2px dashed #b9c4f0}
+.start button,.choice,.item{background:#fff;border:0;box-shadow:0 0 0 1px #c9d3f8} .start b{font-weight:800;color:var(--ink);font-size:1.16rem} .start button:hover{box-shadow:0 0 0 2px var(--blue)}
+.ptabs button,.react{font-weight:700} .hi h1{font-size:clamp(2.1rem,4vw,3.2rem);line-height:1.05}
+.side a,.side button{font-weight:700} .side h4{font-weight:800;color:var(--soft)} .side a.on{font-weight:800;background:linear-gradient(180deg,#fff0b8,#ffe08a);box-shadow:inset 0 1px 0 #fff}
+
+/* Front page */
+.land h1{color:#fff;font-weight:800;font-size:min(12vw,clamp(2.9rem,6vw,5.4rem));line-height:1} .land p{font-weight:600} .land .btn{font-size:1.18rem;min-height:60px}
+.land .btn.line{background:none} .band{background:none} .band.w{background:#fff} .band h2{font-weight:800;color:var(--ink);font-size:clamp(2.3rem,4.6vw,3.9rem);line-height:1.04} .band .sub{font-weight:600;font-size:1.2rem;color:var(--soft)}
+.band.g{background:linear-gradient(180deg,#ffdf80,#ffc93a)} .invite h2{font-size:clamp(2.7rem,5.2vw,4.7rem);color:var(--ink)} .invite video{box-shadow:0 0 0 1px var(--hair),0 30px 60px -34px rgba(15,27,77,.7)}
+.four h3{font-weight:800;color:var(--ink);font-size:1.55rem} .four a b{font-weight:800;color:var(--ink);font-size:1.12rem} .hubs a{font-weight:800;background:linear-gradient(180deg,#2c4379,#0f1b4d 60%);box-shadow:inset 0 1px 0 rgba(255,255,255,.3)} .hubs a:hover{background:linear-gradient(180deg,#4f6cf0,#2545d3)}
+.shot{font-weight:600}
+@media(max-width:600px){.page-head h1{font-size:2.5rem}.page-head p,.hero p.lead{font-size:1.1rem}}
+@media print{body{background:#fff}.card{box-shadow:none}}
+/* Phones: the room list keeps its full height above the chat */
+@media(max-width:760px){.chat{height:auto;min-height:0}.chat aside{padding:10px;align-items:center}.chat aside a{flex:none;margin:0}}

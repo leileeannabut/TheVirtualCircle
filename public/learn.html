@@ -33,7 +33,7 @@
 </main>
 <script type="module">
 import { api, $, $$, esc, shell, toast, chip, tabs, when, safeDecode } from '/js/app.js';
-const { user: me } = await shell({ auth: true, needActive: true });
+await shell({ auth: true, needActive: true });
 const showTab = tabs(document);
 const md = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 const views = ['catalog', 'course', 'lesson', 'cert'];

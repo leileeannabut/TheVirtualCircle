@@ -1,10 +1,10 @@
 // All API routes. Each handler gets c = { env, db, cfg, user, ip, ua, body, query, token } and returns JSON data (or a Response).
-import { fail, now, uid, round2, pj, clean, isEmail, sha256, hmac, safeEqual, cfgNum, cfgJson, rate, audit, randHex, hashPw, verifyPw, smsOn, ipBucket } from './lib.js';
+import { fail, now, uid, round2, pj, clean, isEmail, sha256, safeEqual, cfgNum, cfgJson, rate, audit, randHex, hashPw, verifyPw, smsOn, ipBucket } from './lib.js';
 import { OFF_PLATFORM, penalize, screenText, scanText, gemini, sendSms } from './services.js';
 import { checkout, processPayment, runPayouts, CONSULT_CLASH } from './payments.js';
 import { ingest } from './ingest.js';
 import { SCENARIOS, offlineReply, offlineGrade } from './scenarios.js';
-import { canDm, can, checkSimAllowance, rankName, proCutoff } from './social.js';
+import { canDm, checkSimAllowance, rankName, proCutoff } from './social.js';
 import { needTeacher } from './membership.js';
 import { putFile, getFile, storageMode, driveConnectUrl, driveFinishConnect, driveDisconnect } from './storage.js';
 

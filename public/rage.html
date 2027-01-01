@@ -38,11 +38,11 @@
   <p class="faint small" style="margin-top:1.5rem">If anger turns into thoughts of hurting yourself or someone else, please reach out now: <a href="/wellness.html#crisis">crisis lines</a>.</p>
 </main>
 <script type="module">
-import { api, shell, $, $$, esc, toast, handlePayment } from '/js/app.js';
+import { api, shell, $, esc, toast } from '/js/app.js';
 await shell({ auth: true });
 const qp = new URLSearchParams(location.search);
 const EMOJI = { egg: '🥚', plate: '🍽️', ball: '⚽', slime: '🟢', dirt: '🟤', knife: '🔪', tomato: '🍅' };
-let st, tier, ammo = 'egg', pending = 0, sending = 0, throws = 0, sound = true, audio, outTimer = null;
+let st, tier, ammo = 'egg', pending = 0, sending = 0, sound = true, audio, outTimer = null;
 try { st = await api('rage/status'); }
 catch (e) { $('#levels').innerHTML = `<div class="empty" style="grid-column:1/-1">The Circle Rage Room couldn't load (${esc(e.message)}). Please refresh. Need to talk now? <a href="/bff.html">Circle BFF</a> · <a href="/wellness.html#crisis">crisis lines</a></div>`; throw e; }
 tier = st.tiers[0];
@@ -149,7 +149,7 @@ cv.addEventListener('pointerdown', (e) => {
   if (left() <= 0) { tier.price ? buyPrompt(tier) : outPrompt(); return; }
   const r = cv.getBoundingClientRect(); const tx = e.clientX - r.left, ty = e.clientY - r.top;
   flying.push({ kind: ammo, x: W / 2 + (Math.random() - 0.5) * 80, y: H + 30, tx, ty, t: 0, spin: Math.random() * 6 });
-  pending++; throws++; drawLevels(); scheduleFlush();
+  pending++; drawLevels(); scheduleFlush();
   if (left() === 0) { clearTimeout(outTimer); outTimer = setTimeout(() => { flush(); tier.price ? buyPrompt(tier) : outPrompt(); }, 900); }
 });
 function impact(f) {

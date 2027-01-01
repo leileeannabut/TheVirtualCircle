@@ -1,0 +1,14 @@
+// The owner's own app: is each website up, and one tap to each private page. It holds no password.
+// Signing: the same environment variables as apps/android.
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.thevirtualcircle.monitor'
+    compileSdk 35
+    defaultConfig { applicationId 'com.thevirtualcircle.monitor'; minSdk 23; targetSdk 35; versionCode 1; versionName '1.0.0' }
+    signingConfigs { release { if (System.getenv('TVC_KEYSTORE')) {
+        storeFile file(System.getenv('TVC_KEYSTORE')); storePassword System.getenv('TVC_KEYSTORE_PASSWORD')
+        keyAlias System.getenv('TVC_KEY_ALIAS') ?: 'tvc'; keyPassword System.getenv('TVC_KEY_PASSWORD') } } }
+    buildTypes { release { minifyEnabled false; if (System.getenv('TVC_KEYSTORE')) signingConfig signingConfigs.release } }
+    lint { checkReleaseBuilds false }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

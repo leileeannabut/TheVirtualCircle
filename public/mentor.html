@@ -50,7 +50,7 @@
 </main>
 <script type="module">
 import { api, $, esc, shell, toast, peso, handlePayment, tabs, say, busy, when, avatar, chip, rankChip } from '/js/app.js';
-const { user: viewer } = await shell({ auth: true, needActive: true });
+await shell({ auth: true, needActive: true });
 if (new URLSearchParams(location.search).get('paid')) toast(new URLSearchParams(location.search).get('for') === 'shop' ? 'Purchased ✨ Your mentor will send the materials.' : 'Booked ✨ Your session is under My sessions.', 'ok');
 const minLocal = () => { const d = new Date(Date.now() + 4 * 36e5); d.setMinutes(0, 0, 0); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
 const stars = (r) => (r == null ? '<span class="faint small">New</span>' : `<span class="amber">★ ${r}</span>`);

@@ -22,7 +22,7 @@
   <div data-panel="mine" class="hidden"><div id="mine" class="stack"></div></div>
 </main>
 <script type="module">
-import { api, $, $$, esc, shell, toast, chip, ratingChip, rankChip, avatar, handlePayment, tabs, busy, say, STAFF, ago } from '/js/app.js';
+import { api, $, $$, esc, shell, toast, chip, ratingChip, avatar, handlePayment, tabs, busy, say, STAFF, ago } from '/js/app.js';
 const { user: me } = await shell({ auth: true, needActive: true });
 const isClient = ['client', 'recruiter', ...STAFF].includes(me.role);
 if (isClient) $$('.tab').forEach((t) => t.classList.remove('hidden'));

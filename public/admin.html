@@ -114,7 +114,7 @@
   </div>
 </main>
 <script type="module">
-import { api, $, $$, esc, shell, toast, when, peso, usd, chip, tabs, say, busy, STAFF, FINANCE, handlePayment } from '/js/app.js';
+import { api, $, $$, esc, shell, toast, when, peso, usd, chip, tabs, say, busy, STAFF, FINANCE } from '/js/app.js';
 const { user: me } = await shell({ auth: true, roles: [...STAFF, ...FINANCE] });
 const isStaff = STAFF.includes(me.role), isFin = FINANCE.includes(me.role) || me.role === 'admin_it';
 const allowed = { pulse: true, esc: isStaff, strat: true, kyc: isStaff, fin: isFin, src: isStaff, people: ['founder', 'gm', 'ea', 'admin_it'].includes(me.role), creators: isStaff, hosts: isStaff, settings: ['founder', 'admin_it', 'gm', 'cpa'].includes(me.role) };

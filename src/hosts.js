@@ -22,7 +22,6 @@ export const HOSTS = {
   coral: { id: 'host-coral', name: 'Coral', emoji: '🌊' },
   summit: { id: 'host-summit', name: 'Summit', emoji: '🌄' },
 };
-export const HOST_IDS = Object.values(HOSTS).map((h) => h.id);
 const MANAGE = ['founder', 'admin_it', 'gm']; // may switch hosts on/off, set Day 1 and run them
 const AI = '🤖 (Circle Host · AI)';
 const manila = (t = now()) => new Date(t + 8 * 3600e3);

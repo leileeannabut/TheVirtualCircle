@@ -1,5 +1,5 @@
 // Shared helpers: HTTP, crypto, D1 access, config, rate limits, files.
-const enc = new TextEncoder();
+export const enc = new TextEncoder();
 
 export class HttpError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 export const fail = (msg, status = 400) => { throw new HttpError(msg, status); };

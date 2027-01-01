@@ -1,6 +1,6 @@
 // Database schema, applied automatically on first request (Pages has no migration step).
 // Bump SCHEMA_VERSION and append to MIGRATIONS for future changes.
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 export const MIGRATIONS = {
   1: [
       "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
@@ -182,5 +182,10 @@ export const MIGRATIONS = {
   ],
   12: [ // the QR picture for each donation account; kept out of config, which is loaded on every request
     "CREATE TABLE donation_qr (method TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+  ],
+  13: [ // Wise (any currency), and alerts on the owner's own devices
+    "ALTER TABLE donation_reports ADD COLUMN currency TEXT NOT NULL DEFAULT 'PHP'",
+    "CREATE TABLE push_subs (endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL, ts INTEGER NOT NULL)",
+    "INSERT INTO config (key, value, note) VALUES ('wise_name', '', 'System: donation account'), ('wise_link', '', 'System: donation account'), ('push_keys', '', 'System: alert signing key')",
   ],
 };

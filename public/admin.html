@@ -86,12 +86,15 @@
   <div data-panel="people" class="hidden">
     <div class="mstats" id="mstats" aria-live="polite"></div>
     <div class="split hidden" style="margin:1.5rem 0" id="donbox">
-      <div class="card"><h3>Donations to check</h3><p class="muted">Open your GCash or GoTyme app and look for the reference number. Only press Received when you see the money.</p><div id="donq"></div></div>
-      <div class="card"><h3>Where donations go</h3><p class="muted">Members scan the QR code on the Donate page and see only the last 4 digits. An account shows once it has a QR code.</p>
+      <div class="card"><h3>Donations to check</h3><p class="muted">Open your GCash, GoTyme or Wise app and look for the reference number. Only press Received when you see the money.</p><div id="donq"></div>
+        <div id="alertbox" style="margin-top:1.5rem"><h3>Alerts on this device</h3><p class="muted" id="alerttext">Get a pop-up here when a member says they sent a donation, even when this site is closed.</p><button type="button" class="btn sm" id="alertbtn">Turn On Alerts</button></div></div>
+      <div class="card"><h3>Where donations go</h3><p class="muted">Members scan the QR code on the Donate page and see only the last 4 digits. GCash and GoTyme show once they have a QR code. Wise shows once it has a link.</p>
         <form id="donacc"><fieldset class="donfs"><legend>GCash</legend><label for="gcash_name">Account name</label><input id="gcash_name" name="gcash_name" maxlength="80"><label for="gcash_number">Number</label><input id="gcash_number" name="gcash_number" inputmode="tel" maxlength="40" placeholder="09XXXXXXXXX">
           <label for="gcash_file">QR code picture</label><input type="file" id="gcash_file" data-qr="gcash" accept="image/png,image/jpeg"><p class="faint small" style="margin:.3rem 0 0">In GCash: Profile, My QR Codes, Download.</p><img class="donqr hidden" id="gcash_img" alt="Your GCash QR code"><p class="small" id="gcash_state" style="margin:.5rem 0 0"></p></fieldset>
         <fieldset class="donfs"><legend>GoTyme</legend><label for="gotyme_name">Account name</label><input id="gotyme_name" name="gotyme_name" maxlength="80"><label for="gotyme_number">Account number</label><input id="gotyme_number" name="gotyme_number" inputmode="tel" maxlength="40">
           <label for="gotyme_file">QR code picture</label><input type="file" id="gotyme_file" data-qr="gotyme" accept="image/png,image/jpeg"><p class="faint small" style="margin:.3rem 0 0">In GoTyme: open your receive QR and save it.</p><img class="donqr hidden" id="gotyme_img" alt="Your GoTyme QR code"><p class="small" id="gotyme_state" style="margin:.5rem 0 0"></p></fieldset>
+        <fieldset class="donfs"><legend>Wise</legend><label for="wise_name">Account name</label><input id="wise_name" name="wise_name" maxlength="80"><label for="wise_link">Wise link or Wisetag</label><input id="wise_link" name="wise_link" maxlength="200" autocapitalize="off" placeholder="@yourname"><p class="faint small" style="margin:.3rem 0 0">In Wise, copy your payment link or your Wisetag.</p>
+          <label for="wise_file">QR code picture (optional)</label><input type="file" id="wise_file" data-qr="wise" accept="image/png,image/jpeg"><img class="donqr hidden" id="wise_img" alt="Your Wise QR code"><p class="small" id="wise_state" style="margin:.5rem 0 0"></p></fieldset>
         <button class="btn block" style="margin-top:1rem">Save</button><div class="msg" id="donm" role="status"></div></form></div>
     </div>
     <div class="split" style="margin:1.5rem 0">
@@ -235,18 +238,36 @@ $('#donacc').onchange = async (e) => { const k = e.target.dataset.qr, file = e.t
   catch { newQr[k] = ''; e.target.value = ''; say($('#donm'), 'That picture could not be opened. Please choose a PNG or JPG.'); } };
 async function donations() {
   if (!['founder', 'admin_it', 'gm', ...FINANCE].includes(me.role)) return;
-  const d = await api('admin/donations'); $('#donbox').classList.remove('hidden');
+  const d = await api('admin/donations'); $('#donbox').classList.remove('hidden'); alerts().catch(() => {});
   for (const [k, v] of Object.entries(d.accounts)) $('#' + k).value = v;
-  for (const k of ['gcash', 'gotyme']) { newQr[k] = ''; $('#' + k + '_file').value = ''; const on = d.qr[k], img = $('#' + k + '_img'); img.classList.toggle('hidden', !on); if (on) img.src = `/api/support/qr?method=${k}&v=${on}`;
-    $('#' + k + '_state').innerHTML = on ? chip('Showing on the Donate page', 'ok') : d.accounts[k + '_number'] ? chip('Hidden until you add the QR code', 'warn') : ''; }
+  for (const k of ['gcash', 'gotyme', 'wise']) { newQr[k] = ''; $('#' + k + '_file').value = ''; const on = d.qr[k], img = $('#' + k + '_img'); img.classList.toggle('hidden', !on); if (on) img.src = `/api/support/qr?method=${k}&v=${on}`;
+    $('#' + k + '_state').innerHTML = on || (k === 'wise' && d.accounts.wise_link) ? chip('Showing on the Donate page', 'ok') : d.accounts[k + '_number'] ? chip('Hidden until you add the QR code', 'warn') : ''; }
   if (!d.can_edit) $('#donacc').querySelectorAll('input,button').forEach((x) => { x.disabled = true; });
-  $('#donq').innerHTML = d.pending.map((r) => `<div class="donrow" data-don="${esc(r.id)}"><b>${esc(r.name)}</b><div>${chip(r.method === 'gcash' ? 'GCash' : 'GoTyme', 'info')} Reference <strong>${esc(r.reference)}</strong></div><div class="muted small">Sent in ${when(r.ts)}</div>
-    <label>Amount you received<input type="number" min="1" step="0.01" value="${r.amount}"></label><div class="row"><button class="btn ok sm" data-got="1">Received</button><button class="btn quiet sm" data-got="0">Not found</button></div></div>`).join('') || '<p class="empty">Nothing to check.</p>';
+  $('#donq').innerHTML = d.pending.map((r) => `<div class="donrow" data-don="${esc(r.id)}"><b>${esc(r.name)}</b><div>${chip({ gcash: 'GCash', gotyme: 'GoTyme', wise: 'Wise' }[r.method], 'info')} Reference <strong>${esc(r.reference)}</strong></div><div class="muted small">Sent in ${when(r.ts)}</div>
+    ${r.currency === 'PHP' ? '' : `<div>They sent <strong>${esc(r.currency)} ${r.amount.toLocaleString()}</strong></div>`}<label>Amount you received, in pesos<input type="number" min="1" step="0.01" value="${r.currency === 'PHP' ? r.amount : ''}"></label><div class="row"><button class="btn ok sm" data-got="1">Received</button><button class="btn quiet sm" data-got="0">Not found</button></div></div>`).join('') || '<p class="empty">Nothing to check.</p>';
 }
+// Pop-up alerts for this phone or computer.
+const canAlert = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const mySub = async () => (await navigator.serviceWorker.getRegistration('/sw.js'))?.pushManager.getSubscription();
+async function alerts() {
+  if (!canAlert) { $('#alertbtn').classList.add('hidden'); $('#alerttext').textContent = /iPhone|iPad/.test(navigator.userAgent) ? 'On iPhone: tap Share, then Add to Home Screen. Open the Circle from that new icon and come back here to turn on alerts.' : 'This browser cannot show alerts. Please use Chrome, Edge, Firefox or Safari.'; return; }
+  const on = Notification.permission === 'granted' && await mySub(); $('#alertbtn').textContent = on ? 'Turn Off Alerts' : 'Turn On Alerts'; $('#alertbtn').classList.toggle('quiet', !!on);
+  if (on) $('#alerttext').textContent = 'Alerts are on for this device. Each new donation pops up here, even when this site is closed.';
+}
+$('#alertbtn').onclick = (e) => busy(e.currentTarget, async () => { try {
+  const old = await mySub();
+  if (old && Notification.permission === 'granted') { await api('admin/alerts/off', { body: { endpoint: old.endpoint } }); await old.unsubscribe(); toast('Alerts are off on this device'); $('#alerttext').textContent = 'Get a pop-up here when a member says they sent a donation, even when this site is closed.'; }
+  else {
+    if (await Notification.requestPermission() !== 'granted') throw new Error('Your browser is blocking alerts. Allow notifications for this site in your browser settings, then try again.');
+    await navigator.serviceWorker.register('/sw.js'); const reg = await navigator.serviceWorker.ready; const { key } = await api('admin/alerts/key');
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (x) => x.charCodeAt(0)) });
+    const r = await api('admin/alerts/on', { body: { endpoint: sub.endpoint } }); toast(r.sent ? 'Alerts are on. A test alert is on its way.' : 'Alerts are on, but the test alert could not be sent.', r.sent ? 'ok' : 'err');
+  }
+} catch (err) { fail(err); } }).then(alerts, alerts);
 $('#donq').onclick = (e) => { const b = e.target.closest('[data-got]'); if (!b) return; const row = b.closest('[data-don]'), received = b.dataset.got === '1';
   if (!received && !confirm('Tell this member their donation was not found?')) return;
   busy(b, async () => { try { await api('admin/donations/review', { body: { id: row.dataset.don, received, amount: Number(row.querySelector('input').value) } }); toast(received ? 'Donation recorded' : 'Member told', 'ok'); await people(); } catch (err) { fail(err); } }); };
-$('#donacc').onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { try { await api('admin/donations/accounts', { body: { ...Object.fromEntries(new FormData(e.target)), gcash_qr: newQr.gcash, gotyme_qr: newQr.gotyme } }); await donations(); say($('#donm'), 'Saved. Scan the code on the Donate page once to check it opens your account.', 'ok'); } catch (err) { say($('#donm'), err.message); } }); };
+$('#donacc').onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { try { await api('admin/donations/accounts', { body: { ...Object.fromEntries(new FormData(e.target)), gcash_qr: newQr.gcash, gotyme_qr: newQr.gotyme, wise_qr: newQr.wise } }); await donations(); say($('#donm'), 'Saved. Try each one on the Donate page once to check it opens your account.', 'ok'); } catch (err) { say($('#donm'), err.message); } }); };
 let ut; const relist = () => { mpage = 1; return memberList().catch(fail); };
 $('#uq').oninput = () => { clearTimeout(ut); ut = setTimeout(relist, 300); }; $('#mshow').onchange = $('#msort').onchange = relist;
 $('#mprev').onclick = () => { mpage--; memberList().catch(fail); }; $('#mnext').onclick = () => { mpage++; memberList().catch(fail); };

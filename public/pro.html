@@ -28,11 +28,12 @@
 
     <div class="card tier glow"><h2>Donate</h2><p class="muted">Any amount from ₱<span id="min">20</span>. Donors become <b>Glow Keepers</b> for <span id="days">30 days</span>: a glowing ring, a badge, and a spot on the Glow Wall.</p>
       <p class="notice hidden" id="closed">Donations open soon. Thank you for wanting to help!</p>
-      <div id="give" class="hidden"><div><h3>1. Scan and send</h3><p class="muted">On your phone? Save the QR code, then upload it in your GCash, GoTyme or banking app.</p><div class="accts" id="accts"></div>
+      <div id="give" class="hidden"><div><h3>1. Scan and send</h3><p class="muted">On your phone? Save the QR code, then upload it in your GCash, GoTyme or banking app. Outside the Philippines? Use Wise.</p><div class="accts" id="accts"></div>
       </div><div><h3>2. Tell us you sent it</h3>
-      <form id="support"><div class="amounts" id="amounts"></div>
-        <label for="amt">Amount in pesos</label><input id="amt" name="amount" type="number" min="20" step="0.01" required>
-        <label for="how">Sent with</label><select id="how" name="method" required></select>
+      <form id="support"><label for="how">Sent with</label><select id="how" name="method" required></select>
+        <div class="amounts" id="amounts"></div>
+        <div id="curbox" class="hidden"><label for="cur">Currency you sent</label><select id="cur" name="currency"></select></div>
+        <label for="amt">Amount <span id="amtcur">in pesos</span></label><input id="amt" name="amount" type="number" min="20" step="0.01" required>
         <label for="ref">Reference number from your receipt</label><input id="ref" name="reference" maxlength="60" autocomplete="off" required>
         <label for="note">Short note for the Glow Wall (optional)</label><input id="note" name="message" maxlength="140">
         <label class="inline"><input type="checkbox" name="anonymous"> Hide my name on the wall</label>
@@ -51,7 +52,7 @@
         <li>AI practice with Circle Bestie<b id="free-ai">Free daily</b></li><li>Apply to jobs, post jobs, message VAs<b>Free</b></li><li>Post boosts<b>Free</b></li><li>Offer mentoring or sell your own training<b id="pct">You keep it all</b></li></ul>
       <p class="muted" style="margin-top:1rem">Mentors and wellness practitioners set the price of their own sessions. That money goes to them, less any withholding tax.</p></div></section>
 
-  <p class="faint small center" style="margin-top:2rem">One-time donations by GCash or GoTyme. Nothing renews by itself. Donations pay for running The Virtual Circle and are not tax-deductible.</p>
+  <p class="faint small center" style="margin-top:2rem">One-time donations by GCash, GoTyme or Wise. Nothing renews by itself. Donations pay for running The Virtual Circle and are not tax-deductible.</p>
 </main>
 <script type="module">
 import { api, $, esc, shell, toast, peso, chip, when, busy, say } from '/js/app.js';
@@ -66,17 +67,20 @@ function draw() {
   $('#sup-state').textContent = s.supporter ? `✨ You're a Glow Keeper until ${when(s.supporter_until)}. Thank you!` : '';
 }
 draw();
+const money = () => { const w = $('#how').value === 'wise', cur = w ? $('#cur').value : 'PHP', p = cur === 'PHP'; $('#curbox').classList.toggle('hidden', !w); $('#cur').disabled = !w; $('#amounts').classList.toggle('hidden', !p); $('#amtcur').textContent = p ? 'in pesos' : 'in ' + cur; $('#amt').min = p ? s.prices.supporter_min : 1; };
+$('#how').onchange = $('#cur').onchange = money;
 async function giving() {
-  const { accounts, mine } = await api('support/accounts');
+  const { accounts, mine, currencies } = await api('support/accounts');
   $('#give').classList.toggle('hidden', !accounts.length); $('#closed').classList.toggle('hidden', !!accounts.length);
-  $('#accts').innerHTML = accounts.map((a) => `<div class="acct"><strong>${esc(a.label)}</strong><img src="${esc(a.qr)}" alt="${esc(a.label)} QR code for ${esc(a.name)}"><b>${esc(a.name)}</b><span>${esc(a.number)}</span><a class="btn quiet sm" href="${esc(a.qr)}" download="circle-${esc(a.id)}-qr">Save QR Code</a></div>`).join('');
+  $('#accts').innerHTML = accounts.map((a) => `<div class="acct"><strong>${esc(a.label)}</strong>${a.qr ? `<img src="${esc(a.qr)}" alt="${esc(a.label)} QR code for ${esc(a.name)}">` : ''}<b>${esc(a.name)}</b>${a.number ? `<span>${esc(a.number)}</span>` : ''}${a.link ? `<a class="btn sm" href="${esc(a.link)}" target="_blank" rel="noopener">Pay With Wise</a>` : ''}${a.qr ? `<a class="btn quiet sm" href="${esc(a.qr)}" download="circle-${esc(a.id)}-qr">Save QR Code</a>` : ''}</div>`).join('');
   const picked = $('#how').value; $('#how').innerHTML = accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join(''); if (picked) $('#how').value = picked;
+  if (!$('#cur').options.length) $('#cur').innerHTML = currencies.map((x) => `<option>${esc(x)}</option>`).join(''); money();
   const STATE = { pending: ['Being checked', 'warn'], confirmed: ['Received', 'ok'], rejected: ['Not found', 'bad'] };
-  $('#mine').innerHTML = mine.map((d) => `<li><span>${peso(d.amount)}, ${when(d.ts)}</span>${chip(...STATE[d.status])}</li>`).join('');
+  $('#mine').innerHTML = mine.map((d) => `<li><span>${d.currency === 'PHP' ? peso(d.amount) : esc(d.currency) + ' ' + d.amount.toLocaleString()}, ${when(d.ts)}</span>${chip(...STATE[d.status])}</li>`).join('');
 }
 giving().catch((e) => toast(e.message, 'err'));
 $('#support').onsubmit = (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); d.anonymous = e.target.elements.anonymous.checked;
-  busy(e.submitter, async () => { try { await api('support/report', { body: d }); e.target.reset(); await giving(); say($('#sm'), 'Thank you! Your name goes on the Glow Wall once we see it arrive.', 'ok'); } catch (err) { say($('#sm'), err.message); } }); };
+  busy(e.submitter, async () => { try { await api('support/report', { body: d }); e.target.reset(); money(); await giving(); say($('#sm'), 'Thank you! Your name goes on the Glow Wall once we see it arrive.', 'ok'); } catch (err) { say($('#sm'), err.message); } }); };
 async function wall() {
   const w = await api('support/wall');
   $('#raised').textContent = '₱' + Number(w.month.total).toLocaleString(); $('#goal').textContent = Number(w.goal).toLocaleString(); $('#people').textContent = w.month.people;

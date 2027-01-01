@@ -56,7 +56,7 @@ export async function handleApi(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname.slice(5).replace(/\/+$/, '');
     if (!env.DB) return json({ error: 'Setup needed: add the D1 database binding "DB" in Cloudflare → Pages project → Settings → Bindings, then redeploy.' }, 503);
-    const c = { env, origin: url.origin, db: makeDb(env.DB), ip: request.headers.get('cf-connecting-ip') || '127.0.0.1', ua: (request.headers.get('user-agent') || '').slice(0, 200), query: Object.fromEntries(url.searchParams), body: {} };
+    const c = { env, later: (p) => (ctx && ctx.waitUntil ? ctx.waitUntil(p) : p), origin: url.origin, db: makeDb(env.DB), ip: request.headers.get('cf-connecting-ip') || '127.0.0.1', ua: (request.headers.get('user-agent') || '').slice(0, 200), query: Object.fromEntries(url.searchParams), body: {} };
     try {
       await ensureSchema(env);
       c.cfg = await loadConfig(c.db);

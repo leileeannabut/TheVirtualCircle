@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
     static final String CIRCLE = "https://thevirtualcircle.pages.dev", BOOTCAMP = "https://thevirtualcirclelms.thevirtualcircle.workers.dev", LATTIVO = "https://lattivo.pages.dev";
     static final String[][] SITES = {
         { "The Virtual Circle", CIRCLE, "Members", "/admin.html#people", "Money", "/admin.html#fin", "Rank requests", "/admin.html#kyc", "Settings", "/admin.html#settings", "Open website", "/" },
-        { "VA Bootcamp", BOOTCAMP, "Dashboard", "/core.html#master", "Registrations", "/core.html#registrations", "Finance", "/core.html#finance-monitor", "Members", "/core.html#members", "Open website", "/index.html?stay=1" },
+        { "VA Bootcamp", BOOTCAMP, "Live monitor", "/monitor.html", "Dashboard", "/core.html#master", "Registrations", "/core.html#registrations", "Finance", "/core.html#finance-monitor", "Members", "/core.html#members", "Open website", "/index.html?stay=1" },
         { "Lattivo", LATTIVO, "Studio", "/studio.html", "Open website", "/" },
     };
     private final TextView[] status = new TextView[SITES.length];

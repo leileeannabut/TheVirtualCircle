@@ -65,17 +65,7 @@ export const MEMBERSHIP_ROUTES = {
   },
 
   // ───────── Keep the Circle Glowing ─────────
-  async 'POST support/contribute'(c) {
-    const u = need(c); await rate(c, 'support:' + u.id, 10, 3600);
-    const amount = Math.round(Number(c.body.amount) * 100) / 100;
-    const min = cfgNum(c, 'supporter_min_php');
-    if (!(amount >= min)) fail(`The smallest contribution is ₱${min}.`);
-    if (amount > 100000) fail('For contributions above ₱100,000 please contact the team.');
-    // Only verified members can leave a public note on the Glow Wall.
-    const message = u.status === 'active' ? stripContacts(clean(c.body.message, 140)) : '';
-    const intent = await c.db.insert('support_intents', { ts: now(), user_id: u.id, amount, anonymous: !!c.body.anonymous, message });
-    return checkout(c, { ref_type: 'support', ref_id: intent.id, amount, description: 'Keep the Circle Glowing ✨ contribution', back: '/pro.html?for=support' });
-  },
+  // Giving itself is in donations.js (direct GCash / GoTyme transfer).
   async 'GET support/wall'(c) {
     const since = monthStart();
     const month = await c.db.first('SELECT COUNT(DISTINCT user_id) people, IFNULL(SUM(amount), 0) total FROM supporters WHERE ts >= ?', since);

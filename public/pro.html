@@ -8,6 +8,7 @@
   .dhero{padding:2rem 0 0;margin-bottom:2rem} .dhero h1{font-size:clamp(3rem,8vw,6rem);font-weight:800;line-height:1;color:var(--navy);max-width:none} .dhero p.lead{font-size:1.35rem} .tier h2{font-size:clamp(2rem,3.4vw,2.8rem);font-weight:800;color:var(--navy)} .tier .list li{font-size:1.1rem} .btn.big{font-size:1.3rem;min-height:60px;font-weight:800}
   .tier{display:flex;flex-direction:column}.tier .list{flex:1}
   .amounts{display:flex;gap:.4rem;flex-wrap:wrap;margin:.8rem 0}.amounts button{min-width:72px}
+  .acct{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:1rem 1.2rem;border:2px solid var(--line-2);border-radius:14px;margin-top:.7rem} .acct strong,.acct b,.acct span{display:block} .acct b{font:800 clamp(1.5rem,2.6vw,2rem)/1.2 var(--display);color:var(--navy);overflow-wrap:anywhere;user-select:all}
   .glow-meter{height:14px;border-radius:99px;background:var(--bg-2);border:1px solid var(--line);overflow:hidden}
   .glow-meter i{display:block;height:100%;background:linear-gradient(90deg,#c98a2b,#ffd78a,#fff1c9);box-shadow:0 0 18px rgba(242,182,74,.7)}
   .glow-wall{display:flex;flex-wrap:wrap;gap:.5rem}.glow-wall>span{padding:.35rem .8rem;border-radius:99px;background:rgba(242,182,74,.08);border:1px solid rgba(242,182,74,.3);font-size:.88rem}
@@ -23,11 +24,17 @@
       <p class="muted" style="margin-top:1rem">Mentors and wellness practitioners set the price of their own sessions. That money goes to them, less any withholding tax.</p></div>
 
     <div class="card tier glow"><h2>Donate</h2><p class="muted">Any amount from ₱<span id="min">20</span>. Donors become <b>Glow Keepers</b> for <span id="days">30 days</span>: a glowing ring, a badge, and a spot on the Glow Wall.</p>
+      <p class="notice hidden" id="closed">Donations open soon. Thank you for wanting to help!</p>
+      <div id="give" class="hidden"><h3>1. Send it in your app</h3><div id="accts"></div>
+      <h3 style="margin-top:1.6rem">2. Tell us you sent it</h3>
       <form id="support"><div class="amounts" id="amounts"></div>
-        <label for="amt">Amount in pesos</label><input id="amt" name="amount" type="number" min="20" step="1" required>
+        <label for="amt">Amount in pesos</label><input id="amt" name="amount" type="number" min="20" step="0.01" required>
+        <label for="how">Sent with</label><select id="how" name="method" required></select>
+        <label for="ref">Reference number from your receipt</label><input id="ref" name="reference" maxlength="60" autocomplete="off" required>
         <label for="note">Short note for the Glow Wall (optional)</label><input id="note" name="message" maxlength="140">
         <label class="inline"><input type="checkbox" name="anonymous"> Hide my name on the wall</label>
-        <button class="btn block big">Donate</button><div class="msg" id="sm" role="status"></div></form>
+        <button class="btn block big">I Sent It</button><div class="msg" id="sm" role="status"></div></form></div>
+      <ul class="list" id="mine"></ul>
       <p class="muted" id="sup-state"></p></div>
   </div>
 
@@ -37,12 +44,11 @@
     <div class="glow-meter"><i id="meter" style="width:0"></i></div>
     <div class="glow-wall" id="wall" style="margin-top:1.4rem"></div></div></section>
 
-  <p class="faint small center" style="margin-top:2rem">One-time donations by GCash, Maya, GrabPay or card. Nothing renews by itself. Donations pay for running The Virtual Circle and are not tax-deductible.</p>
+  <p class="faint small center" style="margin-top:2rem">One-time donations by GCash or GoTyme. Nothing renews by itself. Donations pay for running The Virtual Circle and are not tax-deductible.</p>
 </main>
 <script type="module">
-import { api, $, esc, shell, toast, handlePayment, when, busy, say } from '/js/app.js';
+import { api, $, esc, shell, toast, peso, chip, when, busy, say } from '/js/app.js';
 await shell({ auth: true });
-const qp = new URLSearchParams(location.search); if (qp.get('paid')) toast('Thank you for keeping the circle glowing ✨', 'ok');
 let s = await api('membership/status');
 $('#min').textContent = s.prices.supporter_min; $('#amt').min = s.prices.supporter_min; $('#days').textContent = s.prices.supporter_days + ' days';
 $('#free-ai').textContent = `Free, ${s.free_ai_sims_per_day} a day`; if (s.gig_mentor_pct < 100) $('#pct').textContent = `You keep ${s.gig_mentor_pct}%`;
@@ -53,9 +59,18 @@ function draw() {
   $('#sup-state').textContent = s.supporter ? `✨ You're a Glow Keeper until ${when(s.supporter_until)}. Thank you!` : '';
 }
 draw();
+async function giving() {
+  const { accounts, mine } = await api('support/accounts');
+  $('#give').classList.toggle('hidden', !accounts.length); $('#closed').classList.toggle('hidden', !!accounts.length);
+  $('#accts').innerHTML = accounts.map((a) => `<div class="acct"><div><strong>${esc(a.label)}</strong><b>${esc(a.number)}</b><span>${esc(a.name)}</span></div><button type="button" class="btn quiet sm" data-copy="${esc(a.number)}" aria-label="Copy the ${esc(a.label)} number">Copy</button></div>`).join('');
+  const picked = $('#how').value; $('#how').innerHTML = accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join(''); if (picked) $('#how').value = picked;
+  const STATE = { pending: ['Being checked', 'warn'], confirmed: ['Received', 'ok'], rejected: ['Not found', 'bad'] };
+  $('#mine').innerHTML = mine.map((d) => `<li><span>${peso(d.amount)}, ${when(d.ts)}</span>${chip(...STATE[d.status])}</li>`).join('');
+}
+giving().catch((e) => toast(e.message, 'err'));
+$('#accts').onclick = async (e) => { const n = e.target.dataset.copy; if (!n) return; try { await navigator.clipboard.writeText(n); toast('Number copied', 'ok'); } catch { toast('Press and hold the number to copy it'); } };
 $('#support').onsubmit = (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); d.anonymous = e.target.elements.anonymous.checked;
-  busy(e.submitter, async () => { try { const r = await api('support/contribute', { body: d });
-    if (handlePayment(r, 'Thank you for keeping the circle glowing ✨')) { e.target.reset(); s = await api('membership/status'); draw(); wall(); } } catch (err) { say($('#sm'), err.message); } }); };
+  busy(e.submitter, async () => { try { await api('support/report', { body: d }); e.target.reset(); await giving(); say($('#sm'), 'Thank you! Your name goes on the Glow Wall once we see it arrive.', 'ok'); } catch (err) { say($('#sm'), err.message); } }); };
 async function wall() {
   const w = await api('support/wall');
   $('#raised').textContent = '₱' + Number(w.month.total).toLocaleString(); $('#goal').textContent = Number(w.goal).toLocaleString(); $('#people').textContent = w.month.people;

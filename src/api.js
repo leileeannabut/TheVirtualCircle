@@ -1,6 +1,7 @@
 // The Virtual Circle API: JSON routes (/api/*), payment webhooks, and background jobs.
 // Runs inside public/_worker.js (bundled from src/worker.js by dev/build-worker.mjs); the static site is public/.
 import { pj, json, HttpError, makeDb, loadConfig, cookieToken, sessionCookie, clearCookie, randHex, sha256, hmac, safeEqual, now } from './lib.js';
+import { DONATION_ROUTES } from './donations.js';
 import { SCHEMA_VERSION, MIGRATIONS } from './schema.js';
 import { ROUTES } from './routes.js';
 import { SOCIAL_ROUTES } from './social.js';
@@ -63,7 +64,7 @@ export async function handleApi(request, env, ctx) {
       if (path.startsWith('webhooks/')) return await webhook(c, path.slice(9), request);
       if (path.startsWith('__dev/')) return await devRoute(c, path.slice(6), request);
       const method = request.method === 'HEAD' ? 'GET' : request.method;
-      const handler = ROUTES[`${method} ${path}`] || SOCIAL_ROUTES[`${method} ${path}`] || MEMBERSHIP_ROUTES[`${method} ${path}`] || COMEDY_ROUTES[`${method} ${path}`] || HOST_ROUTES[`${method} ${path}`] || SETUP_ROUTES[`${method} ${path}`] || PORTAL_ROUTES[`${method} ${path}`] || MEMBER_ROUTES[`${method} ${path}`];
+      const handler = ROUTES[`${method} ${path}`] || SOCIAL_ROUTES[`${method} ${path}`] || MEMBERSHIP_ROUTES[`${method} ${path}`] || COMEDY_ROUTES[`${method} ${path}`] || HOST_ROUTES[`${method} ${path}`] || SETUP_ROUTES[`${method} ${path}`] || PORTAL_ROUTES[`${method} ${path}`] || MEMBER_ROUTES[`${method} ${path}`] || DONATION_ROUTES[`${method} ${path}`];
       if (!handler) return json({ error: 'Not found' }, 404);
       // CSRF: state-changing requests must come from our own origin
       if (method === 'POST' && request.headers.get('origin') !== url.origin) return json({ error: 'Bad origin' }, 403);

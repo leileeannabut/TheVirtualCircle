@@ -7,6 +7,7 @@
 <style>
   .mstats{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))} .mstats .card{padding:20px 22px}
   .mstats b{display:block;font:800 clamp(2.4rem,2.9vw,3.4rem)/1.05 var(--display);color:var(--navy);font-variant-numeric:tabular-nums} .mstats strong{display:block;font:700 1.15rem var(--display);margin:6px 0 2px} .mstats span{color:var(--muted)}
+  .donrow{padding:1rem 0;border-top:1px solid var(--line-2)} .donrow>*+*{margin-top:.5rem} .donrow b{font:700 1.2rem var(--display);color:var(--navy)}
   .joinbars{display:flex;align-items:flex-end;gap:3px;height:150px;margin:14px 0 6px;border-bottom:2px solid var(--line-2)} .joinbars i{flex:1;background:var(--blue);border-radius:4px 4px 0 0} .joinbars i.none{background:var(--line-2)}
   .mtable{font-size:1rem} .mtable .mname{font:700 1.12rem var(--display);color:var(--navy)} .mtable .chip{margin-bottom:4px} .mtable select{min-width:130px}
 </style></head><body>
@@ -83,6 +84,13 @@
 
   <div data-panel="people" class="hidden">
     <div class="mstats" id="mstats" aria-live="polite"></div>
+    <div class="split hidden" style="margin:1.5rem 0" id="donbox">
+      <div class="card"><h3>Donations to check</h3><p class="muted">Open your GCash or GoTyme app and look for the reference number. Only press Received when you see the money.</p><div id="donq"></div></div>
+      <div class="card"><h3>Where donations go</h3><p class="muted">Members see this on the Donate page. Leave one empty to hide it.</p>
+        <form id="donacc"><label for="gcash_name">GCash name</label><input id="gcash_name" name="gcash_name" maxlength="80"><label for="gcash_number">GCash number</label><input id="gcash_number" name="gcash_number" inputmode="tel" maxlength="40" placeholder="09XXXXXXXXX">
+        <label for="gotyme_name">GoTyme name</label><input id="gotyme_name" name="gotyme_name" maxlength="80"><label for="gotyme_number">GoTyme account number</label><input id="gotyme_number" name="gotyme_number" inputmode="numeric" maxlength="40">
+        <button class="btn block" style="margin-top:1rem">Save</button><div class="msg" id="donm" role="status"></div></form></div>
+    </div>
     <div class="split" style="margin:1.5rem 0">
       <div class="card"><h3>New members, last 30 days</h3><div class="joinbars" id="joinbars"></div><div class="row between small muted"><span id="jb-from"></span><span>Today</span></div></div>
       <div class="card"><h3>Members by hub</h3><ul class="list" id="mhubs"></ul></div>
@@ -200,7 +208,7 @@ async function memberList() {
 }
 async function people() {
   if (!['founder', 'gm', 'admin_it'].includes(me.role)) $('#mexport').classList.add('hidden');
-  const [s] = await Promise.all([api('admin/members/summary'), memberList()]);
+  const [s] = await Promise.all([api('admin/members/summary'), memberList(), donations()]);
   $('#mstats').innerHTML = [[nice(s.total), 'Total members', `${nice(s.vas)} VAs, ${nice(s.clients)} employers`], [nice(s.today), 'Joined today', `${nice(s.week)} in 7 days, ${nice(s.month)} in 30 days`], [nice(s.active_week), 'Active this week', 'Visited in the last 7 days'],
     [nice(s.id_waiting), 'IDs waiting for you', `${nice(s.verified)} members verified`], [peso(s.donations.month), 'Donations this month', `${peso(s.donations.total)} from ${nice(s.donations.people)} ${s.donations.people === 1 ? 'person' : 'people'} so far`]]
     .map(([v, l, d]) => `<div class="card"><b>${v}</b><strong>${l}</strong><span>${d}</span></div>`).join('');
@@ -212,6 +220,18 @@ async function people() {
   const { practitioners } = await api('admin/practitioners');
   $('#pracs').innerHTML = practitioners.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.prc_license)}</td><td class="small">${esc(p.specialty)}</td><td>${peso(p.rate)}</td>
     <td><label class="inline" style="margin:0"><input type="checkbox" data-prac="${p.id}" ${p.verified ? 'checked' : ''}> ${p.verified ? 'Verified' : 'Pending'}</label></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No applications yet.</td></tr>'; }
+async function donations() {
+  if (!['founder', 'admin_it', 'gm', ...FINANCE].includes(me.role)) return;
+  const d = await api('admin/donations'); $('#donbox').classList.remove('hidden');
+  for (const [k, v] of Object.entries(d.accounts)) $('#' + k).value = v;
+  if (!d.can_edit) $('#donacc').querySelectorAll('input,button').forEach((x) => { x.disabled = true; });
+  $('#donq').innerHTML = d.pending.map((r) => `<div class="donrow" data-don="${esc(r.id)}"><b>${esc(r.name)}</b><div>${chip(r.method === 'gcash' ? 'GCash' : 'GoTyme', 'info')} Reference <strong>${esc(r.reference)}</strong></div><div class="muted small">Sent in ${when(r.ts)}</div>
+    <label>Amount you received<input type="number" min="1" step="0.01" value="${r.amount}"></label><div class="row"><button class="btn ok sm" data-got="1">Received</button><button class="btn quiet sm" data-got="0">Not found</button></div></div>`).join('') || '<p class="empty">Nothing to check.</p>';
+}
+$('#donq').onclick = (e) => { const b = e.target.closest('[data-got]'); if (!b) return; const row = b.closest('[data-don]'), received = b.dataset.got === '1';
+  if (!received && !confirm('Tell this member their donation was not found?')) return;
+  busy(b, async () => { try { await api('admin/donations/review', { body: { id: row.dataset.don, received, amount: Number(row.querySelector('input').value) } }); toast(received ? 'Donation recorded' : 'Member told', 'ok'); await people(); } catch (err) { fail(err); } }); };
+$('#donacc').onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { try { await api('admin/donations/accounts', { body: Object.fromEntries(new FormData(e.target)) }); say($('#donm'), 'Saved. Members can see it now.', 'ok'); } catch (err) { say($('#donm'), err.message); } }); };
 let ut; const relist = () => { mpage = 1; return memberList().catch(fail); };
 $('#uq').oninput = () => { clearTimeout(ut); ut = setTimeout(relist, 300); }; $('#mshow').onchange = $('#msort').onchange = relist;
 $('#mprev').onclick = () => { mpage--; memberList().catch(fail); }; $('#mnext').onclick = () => { mpage++; memberList().catch(fail); };

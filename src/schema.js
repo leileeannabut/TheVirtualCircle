@@ -1,6 +1,6 @@
 // Database schema, applied automatically on first request (Pages has no migration step).
 // Bump SCHEMA_VERSION and append to MIGRATIONS for future changes.
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 export const MIGRATIONS = {
   1: [
       "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
@@ -173,5 +173,11 @@ export const MIGRATIONS = {
     "UPDATE modules SET mentor_split_pct = 100",
     "UPDATE config SET value = json_set(value, '$[1].price', 0, '$[1].throws', 0, '$[1].desc', 'Properly heated. Slime, plates and a hotter wall.', '$[2].price', 0, '$[2].throws', 0, '$[2].desc', 'Full eruption. Every item, cracks, shake and a lava wall.', '$[0].desc', 'A little annoyed. Start here.') WHERE key = 'rage_tiers' AND json_valid(value) AND json_array_length(value) >= 3",
     "UPDATE config SET note = note || ' · 0 = free (donations only)' WHERE key IN ('pro_price_php', 'job_post_fee_php', 'boost_fee_php', 'unlock_fee_php', 'consult_platform_pct')",
+  ],
+  11: [ // donations go straight to the owner's GCash or GoTyme; numbers are typed in Admin → Members ('System:' keeps them out of the general Settings list)
+    "CREATE TABLE donation_reports (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, user_id TEXT NOT NULL, intent_id TEXT NOT NULL, amount REAL NOT NULL, method TEXT NOT NULL, reference TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', handled_by TEXT, handled_at INTEGER)",
+    "CREATE UNIQUE INDEX donation_ref_once ON donation_reports(method, reference) WHERE status <> 'rejected'",
+    "CREATE INDEX donation_status ON donation_reports(status, ts)",
+    "INSERT INTO config (key, value, note) VALUES ('gcash_name', '', 'System: donation account'), ('gcash_number', '', 'System: donation account'), ('gotyme_name', '', 'System: donation account'), ('gotyme_number', '', 'System: donation account')",
   ],
 };
